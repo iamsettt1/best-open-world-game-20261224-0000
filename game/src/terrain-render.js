@@ -1,7 +1,7 @@
 // terrain-render.js — ground, biomes, sea/lake/river, the golden Lantern Road,
 // fields, dunes, mesas and snowfields.
 import { VIEW_W, VIEW_H, SQUASH, clamp, hash2 } from './config.js';
-import { BIOMES, ROADS, RIVER, LAKE, SEA_Y } from './world-data.js';
+import { BIOMES, ROADS, RIVER, LAKE, SEA_Y, LANTERN_ISLE, HARBOR_DOCK, ISLE_DOCK } from './world-data.js';
 
 // Project world -> screen for a camera {x,y,scale}.
 export function projector(cam) {
@@ -147,7 +147,7 @@ function drawWater(ctx, cam, t) {
         ctx.beginPath(); ctx.arc(sx, sy, 22, 3.5, 5.9); ctx.stroke();
       }
     // little sailboats
-    for (const [bx, by, ph] of [[2250, 4180, 0], [3600, 4260, 2], [1500, 4300, 4]]) {
+    for (const [bx, by, ph] of [[2050, 4240, 0], [4620, 4270, 2], [1350, 4300, 4]]) {
       if (!visible(cam, bx, by, 200)) continue;
       const x = p.x(bx), y = p.y(by) + Math.sin(t * 1.4 + ph) * 3;
       ctx.fillStyle = '#7a4a2e';
@@ -158,6 +158,7 @@ function drawWater(ctx, cam, t) {
       ctx.beginPath(); ctx.moveTo(x - 3, y - 44); ctx.lineTo(x - 3, y - 4); ctx.lineTo(x - 24, y - 4); ctx.closePath(); ctx.fill();
     }
   }
+  drawIsleAndDocks(ctx, cam, t);
   // lake
   ellipse(ctx, p, LAKE.x, LAKE.y, LAKE.rx + 26, LAKE.ry + 20, '#e8d9a8');
   ellipse(ctx, p, LAKE.x, LAKE.y, LAKE.rx, LAKE.ry, '#3f9fc4');
@@ -176,6 +177,89 @@ function drawWater(ctx, cam, t) {
   ctx.beginPath();
   RIVER.forEach(([x, y], i) => (i ? ctx.lineTo(p.x(x), p.y(y)) : ctx.moveTo(p.x(x), p.y(y))));
   ctx.stroke(); ctx.setLineDash([]);
+}
+
+// Lantern Isle + the harbor / isle piers, drawn over the sea.
+function drawIsleAndDocks(ctx, cam, t) {
+  const p = projector(cam);
+  const I = LANTERN_ISLE;
+  if (visible(cam, I.x, I.y, 700)) {
+    // foam ring lapping the shore
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * 6.283 + Math.sin(t * 0.8 + i) * 0.05;
+      const fx = p.x(I.x + Math.cos(a) * (I.rx + 16)), fy = p.y(I.y + Math.sin(a) * (I.ry + 14));
+      ctx.beginPath(); ctx.arc(fx, fy, 20 * p.s + 6, 3.5, 5.9); ctx.stroke();
+    }
+    ellipse(ctx, p, I.x, I.y, I.rx + 26, I.ry + 20, '#f0dfae');      // sand rim
+    ellipse(ctx, p, I.x, I.y, I.rx, I.ry, '#e8c98a');
+    ellipse(ctx, p, I.x + 30, I.y - 8, I.rx * 0.8, I.ry * 0.78, '#79b657'); // grass heart
+    ellipse(ctx, p, I.x - 60, I.y - 22, I.rx * 0.52, I.ry * 0.5, 'rgba(140,205,105,0.75)');
+    // sandy path from the west pier to the chest clearing
+    ctx.strokeStyle = '#ecd9a8'; ctx.lineCap = 'round';
+    ctx.lineWidth = 52 * p.s;
+    ctx.beginPath();
+    ctx.moveTo(p.x(ISLE_DOCK.x1 - 30), p.y(ISLE_DOCK.y));
+    ctx.quadraticCurveTo(p.x(I.x - 60), p.y(I.y + 26), p.x(I.x + 96), p.y(I.y - 38));
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,182,46,0.85)'; ctx.lineWidth = 4.5 * p.s + 1;
+    ctx.setLineDash([14, 12]); ctx.lineDashOffset = -t * 30;
+    ctx.beginPath();
+    ctx.moveTo(p.x(ISLE_DOCK.x1 - 30), p.y(ISLE_DOCK.y));
+    ctx.quadraticCurveTo(p.x(I.x - 60), p.y(I.y + 26), p.x(I.x + 96), p.y(I.y - 38));
+    ctx.stroke(); ctx.setLineDash([]);
+    // shore rocks
+    ctx.fillStyle = '#8d97a3';
+    for (const [rx, ry, rs] of [[-330, 92, 30], [318, 74, 36], [210, -118, 26], [-196, -112, 24]]) {
+      ctx.beginPath();
+      ctx.ellipse(p.x(I.x + rx), p.y(I.y + ry), rs * p.s, rs * 0.55 * p.s, 0, 0, 6.29);
+      ctx.fill();
+    }
+  }
+  // piers: plank decks on posts, lantern at the harbor pier head
+  const pier = (x0, y0, x1, y1) => {
+    if (!visible(cam, (x0 + x1) / 2, (y0 + y1) / 2, 460)) return;
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+    const ux = dx / len, uy = dy / len, px = -uy, py = ux, half = 44;
+    ctx.fillStyle = 'rgba(18,70,95,0.3)'; // water shadow
+    ctx.beginPath();
+    ctx.moveTo(p.x(x0 + px * half), p.y(y0 + py * half) + 10);
+    ctx.lineTo(p.x(x1 + px * half), p.y(y1 + py * half) + 10);
+    ctx.lineTo(p.x(x1 - px * half), p.y(y1 - py * half) + 10);
+    ctx.lineTo(p.x(x0 - px * half), p.y(y0 - py * half) + 10);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#a97c50';
+    ctx.beginPath();
+    ctx.moveTo(p.x(x0 + px * half), p.y(y0 + py * half));
+    ctx.lineTo(p.x(x1 + px * half), p.y(y1 + py * half));
+    ctx.lineTo(p.x(x1 - px * half), p.y(y1 - py * half));
+    ctx.lineTo(p.x(x0 - px * half), p.y(y0 - py * half));
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(90,58,32,0.65)'; ctx.lineWidth = 2.2;
+    for (let d = 26; d < len; d += 44) { // plank seams
+      ctx.beginPath();
+      ctx.moveTo(p.x(x0 + ux * d + px * half), p.y(y0 + uy * d + py * half));
+      ctx.lineTo(p.x(x0 + ux * d - px * half), p.y(y0 + uy * d - py * half));
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#6d4a2c'; // posts
+    for (let d = 30; d < len + 20; d += 92)
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(p.x(x0 + ux * d + px * half * side), p.y(y0 + uy * d + py * half * side), 9 * p.s + 2, 13 * p.s + 3, 0, 0, 6.29);
+        ctx.fill();
+      }
+  };
+  pier(HARBOR_DOCK.x, HARBOR_DOCK.y0, HARBOR_DOCK.x, HARBOR_DOCK.y1);
+  pier(ISLE_DOCK.x0, ISLE_DOCK.y, ISLE_DOCK.x1, ISLE_DOCK.y);
+  // crates + barrels waiting on the harbor pier
+  if (visible(cam, HARBOR_DOCK.x, 3920, 300)) {
+    const cx = p.x(HARBOR_DOCK.x + 62), cy = p.y(3915);
+    ctx.fillStyle = '#b8834f'; ctx.fillRect(cx, cy - 30 * p.s, 34 * p.s, 30 * p.s);
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 2; ctx.strokeRect(cx, cy - 30 * p.s, 34 * p.s, 30 * p.s);
+    ctx.fillStyle = '#9c6a3e';
+    ctx.beginPath(); ctx.ellipse(cx + 52 * p.s, cy - 14 * p.s, 15 * p.s, 17 * p.s, 0, 0, 6.29); ctx.fill();
+  }
 }
 
 function drawRoads(ctx, cam, t) {

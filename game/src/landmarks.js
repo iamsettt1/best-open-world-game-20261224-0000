@@ -9,11 +9,85 @@ export function drawLandmark(ctx, cam, lm, t, night) {
   const p = projector(cam), x = p.x(lm.x), y = p.y(lm.y), s = p.s;
   const draw = DRAW[lm.kind];
   if (draw) draw(ctx, x, y, s, t, night);
-  if (x > -60 && x < 1340 && y > -30 && y < 830)
+  if (x > 40 && x < 1240 && y > 0 && y < 728)
     labelPill(ctx, Math.max(112, Math.min(1168, x)), y + 30 * s + 14, lm.name, { size: 17 });
 }
 
 const DRAW = {
+  isle(ctx, x, y, s, t, night) {
+    // palms leaning over the grass heart of Lantern Isle
+    const palm = (dx, dy, lean, h) => {
+      const bx = x + dx * s, by = y + dy * s;
+      const tx = bx + lean * s, ty = by - h * s;
+      ctx.strokeStyle = '#8a6a44'; ctx.lineCap = 'round'; ctx.lineWidth = 11 * s;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(bx + lean * 0.3 * s, by - h * 0.6 * s, tx, ty);
+      ctx.stroke();
+      ctx.strokeStyle = '#3e9e52'; ctx.lineWidth = 7 * s;
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * 6.283 + Math.sin(t * 1.3 + dx) * 0.06;
+        const ex = tx + Math.cos(a) * 74 * s, ey = ty + Math.sin(a) * 30 * s + 26 * s;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.quadraticCurveTo(tx + Math.cos(a) * 48 * s, ty - 30 * s, ex, ey);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#6d4a2c';
+      for (const [ox, oy] of [[-9, 8], [8, 10], [0, 16]]) {
+        ctx.beginPath(); ctx.arc(tx + ox * s, ty + oy * s, 7 * s, 0, 6.29); ctx.fill();
+      }
+    };
+    palm(-150, 34, -52, 168);
+    palm(196, 52, 58, 186);
+    palm(88, -66, 34, 140);
+    // the isle's great lantern on a stone plinth — a beacon for sailors
+    shadow(ctx, x - 26 * s, y - 52 * s, 40 * s);
+    ctx.fillStyle = '#9aa3ad';
+    ctx.fillRect(x - 58 * s, y - 78 * s, 64 * s, 26 * s);
+    ctx.fillRect(x - 46 * s, y - 96 * s, 40 * s, 20 * s);
+    ctx.strokeStyle = '#5a4632'; ctx.lineWidth = 7 * s; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - 26 * s, y - 96 * s); ctx.lineTo(x - 26 * s, y - 196 * s); ctx.stroke();
+    const flick = 0.88 + Math.sin(t * 6.4) * 0.12;
+    const R = (night > 0.15 ? 190 : 96) * s * flick;
+    const g = ctx.createRadialGradient(x - 26 * s, y - 216 * s, 3, x - 26 * s, y - 216 * s, R);
+    g.addColorStop(0, `rgba(255,190,90,${0.55 + night * 0.35})`);
+    g.addColorStop(1, 'rgba(255,190,90,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x - 26 * s, y - 216 * s, R, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#ffb347';
+    ctx.beginPath(); ctx.ellipse(x - 26 * s, y - 216 * s, 19 * s, 25 * s, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath(); ctx.ellipse(x - 26 * s, y - 219 * s, 10 * s, 15 * s, 0, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = '#6d4a2c'; ctx.lineWidth = 2.6 * s;
+    ctx.beginPath(); ctx.ellipse(x - 26 * s, y - 216 * s, 19 * s, 25 * s, 0, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = '#4a3423';
+    ctx.beginPath();
+    ctx.moveTo(x - 52 * s, y - 238 * s); ctx.lineTo(x - 26 * s, y - 262 * s); ctx.lineTo(x, y - 238 * s);
+    ctx.closePath(); ctx.fill();
+    // signpost where the pier path lands: harbor one way, treasure the other
+    const sx = x - 210 * s, sy = y + 37 * s;
+    shadow(ctx, sx, sy, 26 * s);
+    ctx.strokeStyle = '#6d4a2c'; ctx.lineWidth = 8 * s; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - 104 * s); ctx.stroke();
+    const board = (by, dir, text) => {
+      ctx.fillStyle = '#c98d5a';
+      ctx.beginPath();
+      ctx.moveTo(sx - dir * 14 * s, by - 15 * s);
+      ctx.lineTo(sx + dir * 92 * s, by - 15 * s);
+      ctx.lineTo(sx + dir * 112 * s, by);
+      ctx.lineTo(sx + dir * 92 * s, by + 15 * s);
+      ctx.lineTo(sx - dir * 14 * s, by + 15 * s);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 2 * s; ctx.stroke();
+      ctx.fillStyle = '#3d2a16';
+      ctx.font = `900 ${Math.max(13, 21 * s)}px Georgia, serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, sx + dir * 44 * s, by + 1);
+    };
+    board(sy - 92 * s, 1, '★ Treasure');
+    board(sy - 56 * s, -1, '⛵ Harbor');
+  },
   lighthouse(ctx, x, y, s, t, night) {
     shadow(ctx, x, y, 52 * s);
     ctx.fillStyle = '#8d97a3';

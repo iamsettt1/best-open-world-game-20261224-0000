@@ -209,6 +209,73 @@ export function drawDeer(ctx, cam, d, t) {
     ctx.stroke();
   }
 }
+// The Lantern Isle treasure chest: SPACE opens it for coins + a star-shard.
+export function drawChest(ctx, cam, chest, opened, t) {
+  if (!visible(cam, chest.x, chest.y, 220)) return;
+  const p = projector(cam), x = p.x(chest.x), y = p.y(chest.y), s = p.s * 1.25;
+  shadow(ctx, x, y, 52 * s);
+  // dug-up sand mound + scattered coins
+  ctx.fillStyle = '#e0c184';
+  ctx.beginPath(); ctx.ellipse(x, y + 4 * s, 66 * s, 18 * s, 0, 0, 6.29); ctx.fill();
+  ctx.fillStyle = '#ffd166';
+  for (let i = 0; i < 9; i++) {
+    ctx.beginPath();
+    ctx.ellipse(x + (hash2(i, 141) - 0.5) * 120 * s, y + (hash2(i, 142) * 16 - 2) * s, 6 * s, 3.4 * s, 0, 0, 6.29);
+    ctx.fill();
+  }
+  if (!opened) { // inviting sparkle + glow so sailors spot it from the pier
+    const pulse = 0.7 + Math.sin(t * 3.2) * 0.3;
+    const g = ctx.createRadialGradient(x, y - 34 * s, 2, x, y - 34 * s, 92 * s);
+    g.addColorStop(0, `rgba(255,215,110,${0.5 * pulse})`);
+    g.addColorStop(1, 'rgba(255,215,110,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y - 34 * s, 92 * s, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#ffe27a';
+    ctx.font = `900 ${30 * s + 8}px Georgia, serif`; ctx.textAlign = 'center';
+    ctx.fillText('★', x, y - 104 * s + Math.sin(t * 3) * 5);
+  }
+  // chest body with iron bands
+  ctx.fillStyle = '#7a4a26';
+  ctx.fillRect(x - 44 * s, y - 42 * s, 88 * s, 42 * s);
+  ctx.fillStyle = '#8f5a30';
+  ctx.fillRect(x - 44 * s, y - 42 * s, 88 * s, 12 * s);
+  ctx.strokeStyle = 'rgba(60,36,16,0.6)'; ctx.lineWidth = 2 * s;
+  for (const dy of [-28, -14]) { ctx.beginPath(); ctx.moveTo(x - 44 * s, y + dy * s); ctx.lineTo(x + 44 * s, y + dy * s); ctx.stroke(); }
+  ctx.fillStyle = '#4a5058';
+  for (const dx of [-38, 30]) ctx.fillRect(x + dx * s, y - 42 * s, 9 * s, 42 * s);
+  if (opened) {
+    // lid thrown back, gold heaped inside
+    ctx.fillStyle = '#6d4020';
+    ctx.beginPath();
+    ctx.moveTo(x - 44 * s, y - 42 * s); ctx.lineTo(x - 62 * s, y - 88 * s);
+    ctx.lineTo(x + 26 * s, y - 88 * s); ctx.lineTo(x + 44 * s, y - 42 * s);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath(); ctx.ellipse(x, y - 44 * s, 40 * s, 13 * s, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#ffe9a0';
+    for (let i = 0; i < 7; i++) {
+      ctx.beginPath();
+      ctx.ellipse(x + (hash2(i, 143) - 0.5) * 64 * s, y - (46 + hash2(i, 144) * 8) * s, 6.5 * s, 3.6 * s, 0, 0, 6.29);
+      ctx.fill();
+    }
+  } else {
+    // domed lid, padlock
+    ctx.fillStyle = '#8f5a30';
+    ctx.beginPath();
+    ctx.moveTo(x - 44 * s, y - 42 * s);
+    ctx.quadraticCurveTo(x, y - 86 * s, x + 44 * s, y - 42 * s);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#4a5058';
+    for (const dx of [-38, 30]) ctx.fillRect(x + dx * s, y - 62 * s, 9 * s, 22 * s);
+    ctx.fillStyle = '#ffc94d';
+    ctx.beginPath(); ctx.roundRect(x - 11 * s, y - 52 * s, 22 * s, 24 * s, 5 * s); ctx.fill();
+    ctx.strokeStyle = '#8a6420'; ctx.lineWidth = 3.4 * s;
+    ctx.beginPath(); ctx.arc(x, y - 52 * s, 8 * s, Math.PI, 0); ctx.stroke();
+    ctx.fillStyle = '#5a3d10';
+    ctx.beginPath(); ctx.arc(x, y - 41 * s, 3.6 * s, 0, 6.29); ctx.fill();
+  }
+}
+
 export function drawBirds(ctx, t, dayT) {
   ctx.strokeStyle = 'rgba(40,55,70,0.8)'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
   for (let flock = 0; flock < 2; flock++)

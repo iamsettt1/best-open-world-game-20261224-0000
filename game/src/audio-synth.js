@@ -43,6 +43,29 @@ export function makeAudio() {
         step++;
       }
     },
+    thunder() { // synthesized storm rumble: filtered noise, slow swell + decay
+      if (!ctx || muted) return;
+      const now = ctx.currentTime + 0.25 + Math.random() * 0.5;
+      const dur = 2.6;
+      const buf = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < data.length; i++) { // brown-ish noise
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.02 * white) / 1.02;
+        data[i] = last * 3.2;
+      }
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const filt = ctx.createBiquadFilter(); filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(420, now);
+      filt.frequency.exponentialRampToValueAtTime(70, now + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(1.15, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(filt).connect(g).connect(master);
+      src.start(now); src.stop(now + dur + 0.1);
+    },
     chime(kind = 'pickup') {
       if (!ctx || muted) return;
       const now = ctx.currentTime;

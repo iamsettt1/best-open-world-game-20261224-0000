@@ -2,6 +2,7 @@
 // quest-log overlays. Text is deliberately BIG: it must read when shrunk.
 import { VIEW_W, VIEW_H, roundRect, clamp, dist } from './config.js';
 import { clockLabel } from './day-night.js';
+import { compassOf } from './boat.js';
 import { sideObjectives, litCount } from './quests.js';
 
 function panel(ctx, x, y, w, h, alpha = 0.82) {
@@ -56,7 +57,7 @@ export function drawQuestPanel(ctx, state) {
 export function drawCompass(ctx, state) {
   const w = 338, x = (VIEW_W - w) / 2, y = 14;
   panel(ctx, x, y, w, 44, 0.66);
-  const heading = state.driving ? state.vehicle.angle : state.player.angle;
+  const heading = state.sailing ? state.boat.angle : state.driving ? state.vehicle.angle : state.player.angle;
   const dirs = [['N', -Math.PI / 2], ['NE', -Math.PI / 4], ['E', 0], ['SE', Math.PI / 4], ['S', Math.PI / 2], ['SW', 3 * Math.PI / 4], ['W', Math.PI], ['NW', -3 * Math.PI / 4]];
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const [label, a] of dirs) {
@@ -106,7 +107,7 @@ export function drawStatus(ctx, state) {
   ctx.fillText(state.region, x + 20, y + 64);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#d8e8d0';
-  ctx.fillText(state.driving ? '⛵ sail-cart' : '🥾 on foot', x + w - 18, y + 64);
+  ctx.fillText(state.sailing ? '⛵ sailboat' : state.driving ? '⛵ sail-cart' : '🥾 on foot', x + w - 18, y + 64);
 }
 
 export function drawBars(ctx, state) {
@@ -123,7 +124,37 @@ export function drawBars(ctx, state) {
   };
   bar(y + 14, state.player.health / 100, '#e85a6a', '♥ HP');
   bar(y + 44, state.player.stamina / state.player.maxStamina, '#5fd68a', '⚡ RUN');
-  if (state.driving) {
+  if (state.sailing) {
+    // knots + live wind dial: arrow points where the wind blows toward,
+    // boat tick shows your heading — run downwind for full speed
+    const knots = (state.boat.speed * 0.021).toFixed(1);
+    panel(ctx, x + 346, y - 58, 252, 88, 0.85);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff6e0';
+    ctx.font = '900 44px Georgia, serif';
+    ctx.fillText(knots, x + 438, y - 8);
+    ctx.fillStyle = '#ffc94d';
+    ctx.font = '800 16px Georgia, serif';
+    ctx.fillText(`knots · sail ${Math.round(state.boat.sail * 100)}%`, x + 438, y + 18);
+    const cx = x + 552, cy = y - 18;
+    ctx.strokeStyle = 'rgba(255,246,224,0.55)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 27, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = '#ff8a70'; ctx.font = '900 13px Georgia, serif';
+    ctx.fillText('N', cx, cy - 33);
+    const wa = state.wind ? state.wind.angle : 0;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(wa);
+    ctx.strokeStyle = '#7ae0ff'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-20, 0); ctx.lineTo(16, 0); ctx.stroke();
+    ctx.fillStyle = '#7ae0ff';
+    ctx.beginPath(); ctx.moveTo(26, 0); ctx.lineTo(13, 7); ctx.lineTo(13, -7); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(state.boat.angle);
+    ctx.fillStyle = '#ffc94d';
+    ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-8, 6); ctx.lineTo(-4, 0); ctx.lineTo(-8, -6); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#bfe9ff'; ctx.font = '800 13.5px Georgia, serif';
+    ctx.fillText(`wind ${compassOf(wa)} ${Math.round(state.wind ? state.wind.knots : 0)}kn`, cx, cy + 42);
+  } else if (state.driving) {
     const kmh = Math.round(Math.abs(state.vehicle.speed) * 0.09);
     panel(ctx, x + 346, y - 58, 210, 88, 0.82);
     ctx.textAlign = 'center';
@@ -139,14 +170,30 @@ export function drawBars(ctx, state) {
 export function drawControlsHint(ctx, state) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   ctx.font = '700 16.5px Georgia, serif';
-  const text = state.driving
-    ? 'W/S drive · A/D steer · E step off · M map · Q quests · H help'
-    : 'WASD move · SHIFT sprint · E sail-cart · SPACE talk / light · M map · Q quests · H help';
+  const text = state.sailing
+    ? 'W raise sail · S furl · A/D steer · E step ashore · M map · H help'
+    : state.driving
+      ? 'W/S drive · A/D steer · E step off · M map · Q quests · H help'
+      : 'WASD move · SHIFT sprint · E cart / boat · SPACE talk / light · M map · Q quests · H help';
   const w = ctx.measureText(text).width + 36;
   ctx.fillStyle = 'rgba(28,38,34,0.62)';
   roundRect(ctx, VIEW_W / 2 - w / 2, VIEW_H - 42, w, 32, 16); ctx.fill();
   ctx.fillStyle = 'rgba(255,246,224,0.94)';
   ctx.fillText(text, VIEW_W / 2, VIEW_H - 20);
+}
+
+// Persistent storm chip under the compass while a front is overhead.
+export function drawStormChip(ctx, state) {
+  if (!state.storm || state.storm < 0.12) return;
+  const text = '⛈ Storm over the Vale — mind the gusts!';
+  ctx.font = '900 19px Georgia, serif';
+  const w = ctx.measureText(text).width + 44;
+  const x = VIEW_W / 2 - w / 2, y = 66;
+  ctx.fillStyle = 'rgba(30,38,56,0.88)';
+  roundRect(ctx, x, y, w, 38, 19); ctx.fill();
+  ctx.strokeStyle = 'rgba(150,200,255,0.9)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#eaf4ff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, VIEW_W / 2, y + 20);
 }
 
 export function drawBanner(ctx, state) {
@@ -212,7 +259,7 @@ function wrapText(ctx, text, x, y, maxW, lh) {
 export function drawQuestLog(ctx, state) {
   ctx.fillStyle = 'rgba(24,30,26,0.55)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  const w = 640, h = 430, x = (VIEW_W - w) / 2, y = 150;
+  const w = 640, h = 478, x = (VIEW_W - w) / 2, y = 128;
   panel(ctx, x, y, w, h, 0.94);
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffc94d';
@@ -250,15 +297,16 @@ export function drawHelp(ctx) {
     'Light the 7 shrine lanterns scattered across the Vale.',
     '',
     'WASD / arrows — walk        SHIFT — sprint (stamina)',
-    'E — enter / leave the sail-cart   W/S + A/D — drive & steer',
-    'SPACE — talk, light shrines, collect      Click — walk there',
+    'E — sail-cart, or Mira’s sailboat at the Harbor dock',
+    'W/S + A/D — drive / raise & furl sail, steer (wind matters!)',
+    'SPACE — talk, light shrines, open chests    Click — walk there',
     'M — full map      Q — quest log      F — fast-travel (at a lit shrine)',
     'H — this help     0 — mute music     Esc — close panels',
     '',
-    'Roads are fast; rough ground is slow. Wolves hunt at night —',
-    'your lantern keeps them back. Rain falls in the marsh and',
-    'pine forest, snow on Snowpeak, embers at the volcano.',
-    'Find 30 star-shards, 5 lost sheep, and help everyone you meet.',
+    'Sail east to Lantern Isle for treasure. Roads are fast, rough',
+    'ground slow; downwind is fastest under sail. Storms roll over',
+    'the Vale — gusts shove cart and boat, so keep your lantern high.',
+    'Wolves hunt at night. Find 30 star-shards and 5 lost sheep.',
   ];
   lines.forEach((line, i) => ctx.fillText(line, x + 40, y + 112 + i * 34));
 }

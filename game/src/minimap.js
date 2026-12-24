@@ -1,7 +1,7 @@
 // minimap.js — corner minimap and the full parchment map (M). Both draw the
 // same geography as the world: biomes, sea, lake, river, golden road, landmarks.
 import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, roundRect, clamp } from './config.js';
-import { BIOMES, ROADS, RIVER, LAKE, SEA_Y, LANDMARKS, SHRINES } from './world-data.js';
+import { BIOMES, ROADS, RIVER, LAKE, SEA_Y, LANDMARKS, SHRINES, LANTERN_ISLE } from './world-data.js';
 
 function mapProjector(x, y, w, h) {
   return { x: (wx) => x + (wx / WORLD_W) * w, y: (wy) => y + (wy / WORLD_H) * h, sx: w / WORLD_W, sy: h / WORLD_H };
@@ -37,6 +37,17 @@ function drawGeography(ctx, x, y, w, h, parchment) {
   }
   ctx.fillStyle = '#3f9fc4'; // sea + lake + river
   ctx.fillRect(x, p.y(SEA_Y), w, y + h - p.y(SEA_Y));
+  // Lantern Isle in the sea: sand rim, grass heart, lantern dot
+  ctx.fillStyle = '#e8c98a';
+  ctx.beginPath();
+  ctx.ellipse(p.x(LANTERN_ISLE.x), p.y(LANTERN_ISLE.y), (LANTERN_ISLE.rx + 30) * p.sx, (LANTERN_ISLE.ry + 26) * p.sy, 0, 0, 6.29);
+  ctx.fill();
+  ctx.fillStyle = '#79b657';
+  ctx.beginPath();
+  ctx.ellipse(p.x(LANTERN_ISLE.x), p.y(LANTERN_ISLE.y), LANTERN_ISLE.rx * 0.82 * p.sx, LANTERN_ISLE.ry * 0.8 * p.sy, 0, 0, 6.29);
+  ctx.fill();
+  ctx.fillStyle = '#ffb347'; ctx.strokeStyle = '#8a5a10'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(p.x(LANTERN_ISLE.x - 26), p.y(LANTERN_ISLE.y - 60), Math.max(2.6, 34 * p.sx), 0, 6.29); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.ellipse(p.x(LAKE.x), p.y(LAKE.y), LAKE.rx * p.sx, LAKE.ry * p.sy, 0, 0, 6.29); ctx.fill();
   ctx.strokeStyle = '#3f9fc4'; ctx.lineWidth = Math.max(2, 120 * p.sx); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -84,9 +95,21 @@ function drawMarkers(ctx, p, state, big) {
   // vehicle dot
   ctx.fillStyle = '#fff6e0'; ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.arc(p.x(state.vehicle.x), p.y(state.vehicle.y), big ? 6 : 3.6, 0, 6.29); ctx.fill(); ctx.stroke();
+  // sailboat: little white sail triangle, turned to its heading
+  if (state.boat) {
+    const bx = p.x(state.boat.x), by = p.y(state.boat.y), r = big ? 13 : 8;
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(state.boat.angle);
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#1f7a72'; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(r, 0); ctx.lineTo(-r * 0.7, r * 0.55); ctx.lineTo(-r * 0.7, -r * 0.55);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffb347';
+    ctx.beginPath(); ctx.arc(-r * 0.25, 0, big ? 3 : 2, 0, 6.29); ctx.fill();
+    ctx.restore();
+  }
   // player arrow
   const px = p.x(state.player.x), py = p.y(state.player.y);
-  const ang = state.driving ? state.vehicle.angle : state.player.angle;
+  const ang = state.sailing ? state.boat.angle : state.driving ? state.vehicle.angle : state.player.angle;
   ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
   ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#14707e'; ctx.lineWidth = 2.2;
   ctx.beginPath();
@@ -151,7 +174,7 @@ export function drawFullMap(ctx, state) {
     ctx.fillText(b.name, p.x(b.x), p.y(b.y) + dy);
   }
   ctx.font = 'italic 700 21px Georgia, serif';
-  ctx.fillText('The Shimmering Sea', p.x(3200), p.y(4210));
+  ctx.fillText('The Shimmering Sea', p.x(2050), p.y(4210));
   // route line
   if (state.objective) {
     ctx.strokeStyle = 'rgba(255,110,30,0.95)'; ctx.lineWidth = 4; ctx.setLineDash([12, 9]);
@@ -163,7 +186,7 @@ export function drawFullMap(ctx, state) {
   }
   drawMarkers(ctx, p, state, true);
   // landmark labels with icons
-  const icons = { lighthouse: '♜', town: '⌂', windmill: '✳', elder: '♣', waterfall: '≋', bridge: '⌒', castle: '♞', cave: '◆', observatory: '★', volcano: '▲' };
+  const icons = { lighthouse: '♜', town: '⌂', windmill: '✳', elder: '♣', waterfall: '≋', bridge: '⌒', castle: '♞', cave: '◆', observatory: '★', volcano: '▲', isle: '⛵' };
   for (const lm of LANDMARKS) {
     const lx = clamp(p.x(lm.x), x + 86, x + w - 86), ly = clamp(p.y(lm.y), y + 30, y + h - 18);
     ctx.font = '900 21px Georgia, serif';
@@ -185,8 +208,8 @@ export function drawFullMap(ctx, state) {
   // legend
   const ly = y + h + 46;
   ctx.font = '700 18px Georgia, serif'; ctx.textAlign = 'left';
-  const items = [['#ffcf3f', '★ current task'], ['#ffb62e', '● lit shrine'], ['#6a6a72', '● dark shrine'], ['#ffffff', '➤ you'], ['#fff6e0', '○ sail-cart']];
-  let lx = 196;
+  const items = [['#ffcf3f', '★ task'], ['#ffb62e', '● lit shrine'], ['#6a6a72', '● dark shrine'], ['#ffffff', '➤ you'], ['#fff6e0', '○ sail-cart'], ['#bfe9ff', '⛵ sailboat']];
+  let lx = 150;
   for (const [c, label] of items) {
     ctx.fillStyle = c;
     ctx.beginPath(); ctx.arc(lx, ly - 6, 9, 0, 6.29); ctx.fill();

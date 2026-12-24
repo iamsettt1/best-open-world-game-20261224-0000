@@ -10,6 +10,7 @@ export function makeQuestState() {
     sheepFound: 0,
     shards: 0,
     run: null,                // {from, to, timeLeft} timed lantern run
+    chestOpened: false,       // Lantern Isle treasure chest
     finished: false,
   };
 }
@@ -37,6 +38,7 @@ export function sideObjectives(q) {
   if (q.parcel === 'to-sana') list.push('Carry Wren\u2019s reply to Sana in the desert');
   if (q.sheepFound < 5) list.push(`Lost sheep found: ${q.sheepFound}/5 (near Windmill Farms)`);
   list.push(`Star-shards: ${q.shards}/30`);
+  list.push(q.chestOpened ? 'Lantern Isle treasure: claimed! ⛵' : 'Sail to Lantern Isle — treasure chest awaits ⛵');
   if (q.run) list.push(`Lantern run: reach the marker in ${Math.ceil(q.run.timeLeft)}s!`);
   return list;
 }

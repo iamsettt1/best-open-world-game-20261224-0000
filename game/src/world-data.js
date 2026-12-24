@@ -13,6 +13,7 @@ export const LANDMARKS = [
   { id: 'cave', name: 'Crystal Cave', x: 4780, y: 860, kind: 'cave' },
   { id: 'observatory', name: 'Snowpeak Observatory', x: 5550, y: 640, kind: 'observatory' },
   { id: 'volcano', name: 'Volcano Shrine', x: 5650, y: 3620, kind: 'volcano' },
+  { id: 'lantern-isle', name: 'Lantern Isle', x: 3850, y: 4215, kind: 'isle' },
 ];
 export const landmarkById = (id) => LANDMARKS.find((l) => l.id === id);
 
@@ -32,6 +33,16 @@ export const ROADS = [MAIN_ROAD, EAST_ROAD, PEAK_ROAD];
 export const RIVER = [[3300, 1400], [3180, 1950], [3250, 2450], [3250, 2820], [3130, 3300], [3060, 3750], [3020, 4150]];
 export const LAKE = { x: 3300, y: 1400, rx: 520, ry: 300 };
 export const SEA_Y = 3980;
+
+// Lantern Isle: a small treasure island in the Shimmering Sea, east of Harbor
+// Town. Reach it by sailboat from the harbor dock; a short pier lands you on
+// its west shore, where a signpost points to the buried-lantern treasure chest.
+export const LANTERN_ISLE = { x: 3850, y: 4215, rx: 370, ry: 138 };
+export const HARBOR_DOCK = { x: 2620, y0: 3840, y1: 4100 }; // pier south of Harbor Town
+export const ISLE_DOCK = { x0: 3330, x1: 3590, y: 4215 };   // pier off the isle's west shore
+export const ISLE_CHEST = { x: 3940, y: 4170 };
+export const ISLE_SIGN = { x: 3640, y: 4252 };
+export const BOAT_HOME = { x: 2505, y: 4045, angle: 0.35 }; // moored beside the harbor dock
 
 export const BIOMES = [
   { name: 'Pine Forest', x: 950, y: 950, rx: 1150, ry: 950, color: '#4e8f4a' },
@@ -55,7 +66,7 @@ export const SHRINES = [
 
 export const NPCS = [
   { id: 'mira', name: 'Mira the Ferryman', x: 2680, y: 3560, color: '#c94f6d', hat: '#f3e2b8',
-    lines: ['Welcome to Harbor Town, lantern-keeper!', 'Light all 7 shrine lanterns and the Vale will glow again.', 'Bring me 50 coins and I will stitch you a bigger stamina sash.'] },
+    lines: ['Welcome to Harbor Town, lantern-keeper!', 'Light all 7 shrine lanterns and the Vale will glow again.', 'My sailboat waits at the harbor dock — press E to board and sail east to Lantern Isle. Treasure, they say!', 'Bring me 50 coins and I will stitch you a bigger stamina sash.'] },
   { id: 'tomas', name: 'Tomas the Miller', x: 1560, y: 2720, color: '#7a5c2e', hat: '#e8c98a',
     lines: ['Wind is good today — the sails sing!', 'My sheep wandered off again. Five of them, the rascals.', 'Take this parcel to Elder Wren, would you?'] },
   { id: 'wren', name: 'Elder Wren', x: 1500, y: 1330, color: '#4e7a4a', hat: '#33502f',
@@ -86,7 +97,27 @@ export function inLake(x, y) {
   const dx = (x - LAKE.x) / LAKE.rx, dy = (y - LAKE.y) / LAKE.ry;
   return dx * dx + dy * dy < 1;
 }
+export function inIsle(x, y, pad = 0) {
+  const dx = (x - LANTERN_ISLE.x) / (LANTERN_ISLE.rx + pad);
+  const dy = (y - LANTERN_ISLE.y) / (LANTERN_ISLE.ry + pad);
+  return dx * dx + dy * dy < 1;
+}
+export function onDock(x, y) {
+  const harbor = Math.abs(x - HARBOR_DOCK.x) < 78 && y > HARBOR_DOCK.y0 - 60 && y < HARBOR_DOCK.y1 + 40;
+  const isle = Math.abs(y - ISLE_DOCK.y) < 62 && x > ISLE_DOCK.x0 - 40 && x < ISLE_DOCK.x1 + 60;
+  return harbor || isle;
+}
+// Water a boat can float on: the sea, the lake and the river channel.
+export function inWater(x, y) {
+  if (inIsle(x, y, 26)) return false;
+  return y > SEA_Y + 6 || inLake(x, y) || distToRiver(x, y) < 64;
+}
+// Ground feet can stand on: the mainland, Lantern Isle and the two piers.
+export function walkableLand(x, y) {
+  return y <= SEA_Y + 58 || inIsle(x, y, 22) || onDock(x, y);
+}
 export function biomeAt(x, y) {
+  if (inIsle(x, y, 30)) return 'Lantern Isle';
   if (y > SEA_Y) return 'The Shimmering Sea';
   let best = null, bestScore = 1;
   for (const b of BIOMES) {

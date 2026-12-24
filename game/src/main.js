@@ -1,17 +1,18 @@
 // main.js — Aurelia Vale game loop: state, camera, interactions, discovery,
 // wolves, idle attract mode and the render pipeline. Starts playable on load.
 import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, SQUASH, DAY_LENGTH, clamp, dist, labelPill } from './config.js';
-import { LANDMARKS, NPCS, SHRINES, buildScatter, biomeAt, distToRiver, inLake, SEA_Y } from './world-data.js';
+import { LANDMARKS, NPCS, SHRINES, buildScatter, biomeAt, distToRiver, inLake, inWater, inIsle, onDock, walkableLand, BOAT_HOME, ISLE_CHEST, SEA_Y } from './world-data.js';
 import { drawTerrain, projector, visible } from './terrain-render.js';
-import { drawTree, drawPine, drawRock, drawCactus, drawHouse, drawLanternPost, drawShrine, drawSheep, drawShard, drawDeer, drawBirds } from './entities.js';
+import { drawTree, drawPine, drawRock, drawCactus, drawHouse, drawLanternPost, drawShrine, drawSheep, drawShard, drawDeer, drawBirds, drawChest } from './entities.js';
 import { drawLandmark } from './landmarks.js';
 import { makePlayer, updatePlayer, drawCharacter } from './player.js';
 import { makeVehicle, updateVehicle, drawVehicle } from './vehicle.js';
+import { makeBoat, updateBoat, drawBoat, windAt } from './boat.js';
 import { makeQuestState, currentObjective, tryLightShrine, nearestLitShrine, nextLitShrineAfter, litCount } from './quests.js';
 import { makeNpcState, updateNpcs, drawNpc, nearestNpc } from './npcs.js';
 import { drawMinimap, drawFullMap } from './minimap.js';
-import { drawQuestPanel, drawCompass, drawStatus, drawBars, drawControlsHint, drawBanner, drawPrompt, drawDialogue, drawQuestLog, drawHelp } from './hud.js';
-import { drawSkyTint, drawWeather, drawVignette, darknessAt } from './day-night.js';
+import { drawQuestPanel, drawCompass, drawStatus, drawBars, drawControlsHint, drawBanner, drawPrompt, drawDialogue, drawQuestLog, drawHelp, drawStormChip } from './hud.js';
+import { drawSkyTint, drawWeather, drawVignette, darknessAt, stormAt, drawStorm } from './day-night.js';
 import { makeAudio } from './audio-synth.js';
 import { makeInput } from './input.js';
 import { applyShot } from './shots.js';
@@ -28,7 +29,9 @@ const state = {
   t: 0, dayT: 0.36, region: 'Harbor Coast', discovered: new Set(['Harbor Coast']),
   player: makePlayer(2660, 3400),
   vehicle: makeVehicle(2470, 3520, -0.55),
-  driving: false, onRoad: true,
+  boat: makeBoat(BOAT_HOME.x, BOAT_HOME.y, BOAT_HOME.angle),
+  driving: false, sailing: false, onRoad: true,
+  wind: windAt(0, 0), storm: 0, stormWas: 0, flash: 0, boltSeed: 1, nextBolt: 4,
   cam: { x: 2700, y: 3220, scale: 0.52 },
   quest: makeQuestState(),
   npcs: makeNpcState(NPCS),
@@ -66,6 +69,14 @@ function interact() {
     if (npc && next < npc.lines.length) { say(npc, next); return; }
     state.dialogue = null;
     if (npc) npcQuestHook(npc);
+    return;
+  }
+  if (!state.quest.chestOpened && dist(pl.x, pl.y, ISLE_CHEST.x, ISLE_CHEST.y) < 190) {
+    state.quest.chestOpened = true;
+    pl.coins += 120;
+    state.quest.shards = Math.min(30, state.quest.shards + 1);
+    audio.chime('shrine');
+    banner('Treasure of Lantern Isle!', '+120 coins · +1 star-shard · the isle lantern burns bright', 5);
     return;
   }
   const lit = tryLightShrine(state.quest, pl.x, pl.y);
@@ -112,6 +123,43 @@ function toggleVehicle() {
     banner('Sail-cart', 'W/S drive · A/D steer · roads are fastest', 2.6);
   }
 }
+// Nearest standable shore around the boat (pier, isle sand, beach, lake bank).
+function shoreLanding(b) {
+  let best = null, bestD = 1e9;
+  for (let r = 130; r <= 480; r += 46)
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      const x = b.x + Math.cos(a) * r, y = b.y + Math.sin(a) * r;
+      if (x < 90 || x > WORLD_W - 90 || y < 90 || y > WORLD_H - 90) continue;
+      if (!walkableLand(x, y) || (inWater(x, y) && !onDock(x, y))) continue;
+      if (r < bestD) { bestD = r; best = { x, y }; }
+    }
+  return best;
+}
+function toggleBoat() {
+  const pl = state.player, b = state.boat;
+  if (state.sailing) {
+    if (b.speed > 280) { banner('Too fast to step ashore', 'Furl the sail with S and slow down first', 2.4); return; }
+    const land = shoreLanding(b);
+    if (!land) { banner('Open water', 'Sail closer to a shore, pier or Lantern Isle to step ashore', 2.8); return; }
+    state.sailing = false; b.occupied = false; b.sail = 0;
+    pl.x = land.x; pl.y = land.y; pl.vx = pl.vy = 0; pl.clickTarget = null;
+    banner(inIsle(pl.x, pl.y, 40) ? 'Lantern Isle' : 'Ashore', inIsle(pl.x, pl.y, 40) ? 'Follow the signpost — treasure ahead ★' : 'E near the boat to sail again', 3);
+  } else if (dist(pl.x, pl.y, b.x, b.y) < 280) {
+    state.sailing = true; b.occupied = true;
+    pl.clickTarget = null;
+    banner('Mira’s Sailboat ⛵', 'W raise sail · S furl · A/D steer · wind dial shows knots', 3.2);
+  }
+}
+function pressE() {
+  if (state.sailing) { toggleBoat(); return; }
+  if (state.driving) { toggleVehicle(); return; }
+  const pl = state.player;
+  const dBoat = dist(pl.x, pl.y, state.boat.x, state.boat.y);
+  const dCart = dist(pl.x, pl.y, state.vehicle.x, state.vehicle.y);
+  if (dBoat < 280 && dBoat <= dCart) toggleBoat();
+  else toggleVehicle();
+}
 function fastTravel() {
   const here = nearestLitShrine(state.quest, state.player.x, state.player.y);
   if (!here) return;
@@ -134,14 +182,33 @@ function update(dt) {
   }
   const pl = state.player, v = state.vehicle;
 
+  // storm front + wind (frozen in screenshot presets so shots stay clean)
+  state.storm = state.shotMode === 'storm' ? 0.92 : state.shotMode ? 0 : stormAt(state.t);
+  state.wind = windAt(state.t, state.storm);
+  if (state.storm > 0.25 && state.stormWas <= 0.25 && !state.shotMode)
+    banner('⛈ Storm over the Vale', 'Gusts shove cart and boat — keep your lantern high!', 4.5);
+  if (state.storm < 0.05 && state.stormWas >= 0.25 && !state.shotMode)
+    banner('The storm passes', 'Calm water, clear road — sail on, lantern-keeper', 3.2);
+  state.stormWas = state.storm;
+  state.flash = state.shotMode === 'storm' ? 0.55 : Math.max(0, state.flash - dt * 2.6);
+  if (state.storm > 0.35 && !state.shotMode) {
+    state.nextBolt -= dt;
+    if (state.nextBolt <= 0) {
+      state.flash = 1;
+      state.boltSeed = Math.floor(Math.random() * 100000);
+      state.nextBolt = 2.5 + Math.random() * 5.5;
+      audio.thunder();
+    }
+  }
+
   if (input.wasPressed('KeyM')) state.showMap = !state.showMap;
   if (input.wasPressed('KeyQ')) state.showQuests = !state.showQuests;
   if (input.wasPressed('KeyH')) state.showHelp = !state.showHelp;
   if (input.wasPressed('Escape')) { state.showMap = state.showQuests = state.showHelp = false; state.dialogue = null; }
   if (input.wasPressed('Digit0')) banner(audio.toggleMute() ? 'Music off' : 'Music on', '', 1.6);
-  if (input.wasPressed('KeyE') && !state.showMap) toggleVehicle();
-  if (input.wasPressed('Space') && !state.showMap && !state.driving) interact();
-  if (input.wasPressed('KeyF') && !state.driving) fastTravel();
+  if (input.wasPressed('KeyE') && !state.showMap) pressE();
+  if (input.wasPressed('Space') && !state.showMap && !state.driving && !state.sailing) interact();
+  if (input.wasPressed('KeyF') && !state.driving && !state.sailing) fastTravel();
 
   // idle attract: after 20s without input a gentle autopilot walks the road
   const dir = input.moveDir();
@@ -152,10 +219,23 @@ function update(dt) {
 
   const frozen = state.showMap || state.showQuests || state.showHelp;
   if (!frozen && !state.shotMode) {
-    if (state.driving) {
+    if (state.sailing) {
+      const throttle = (input.isDown('KeyW', 'ArrowUp') ? 1 : 0) + (input.isDown('KeyS', 'ArrowDown') ? -1 : 0);
+      const steer = (input.isDown('KeyD', 'ArrowRight') ? 1 : 0) + (input.isDown('KeyA', 'ArrowLeft') ? -1 : 0);
+      const b = state.boat;
+      updateBoat(b, { throttle, steer }, dt, state.wind, state.storm,
+        (x, y) => inWater(x, y) && x > 70 && x < WORLD_W - 70 && y > 70 && y < WORLD_H - 60);
+      pl.x = b.x; pl.y = b.y; pl.angle = b.angle; pl.face = Math.cos(b.angle) >= 0 ? 1 : -1;
+      pl.stamina = clamp(pl.stamina + 14 * dt, 0, pl.maxStamina);
+    } else if (state.driving) {
       const throttle = (input.isDown('KeyW', 'ArrowUp') ? 1 : 0) + (input.isDown('KeyS', 'ArrowDown') ? -1 : 0);
       const steer = (input.isDown('KeyD', 'ArrowRight') ? 1 : 0) + (input.isDown('KeyA', 'ArrowLeft') ? -1 : 0);
       state.onRoad = updateVehicle(v, { throttle, steer }, dt);
+      if (state.storm > 0.05) { // storm gusts shove the sail-cart sideways
+        const push = state.storm * state.wind.gust * 165 * dt;
+        v.x += Math.cos(state.wind.angle) * push;
+        v.y += Math.sin(state.wind.angle) * push;
+      }
       pl.x = v.x; pl.y = v.y; pl.angle = v.angle; pl.face = Math.cos(v.angle) >= 0 ? 1 : -1;
       pl.stamina = clamp(pl.stamina + 14 * dt, 0, pl.maxStamina);
     } else {
@@ -178,11 +258,21 @@ function update(dt) {
         else wish = { x: (pl.clickTarget.x - pl.x) / d, y: (pl.clickTarget.y - pl.y) / d, active: true };
       }
       if (dir.active) pl.clickTarget = null;
+      const prevX = pl.x, prevY = pl.y;
       updatePlayer(pl, wish, input.isDown('ShiftLeft', 'ShiftRight'), dt);
+      // feet stay on land / piers / Lantern Isle (lake + river stay wadeable);
+      // the open sea needs the sailboat
+      const feetOk = (x, y) => walkableLand(x, y) || inLake(x, y) || distToRiver(x, y) < 95;
+      if (!feetOk(pl.x, pl.y)) {
+        if (feetOk(pl.x, prevY)) pl.y = prevY;
+        else if (feetOk(prevX, pl.y)) pl.x = prevX;
+        else { pl.x = prevX; pl.y = prevY; }
+        if (pl.clickTarget && !feetOk(pl.clickTarget.x, pl.clickTarget.y)) pl.clickTarget = null;
+      }
     }
-    // world bounds + water slows you (bridges/roads exempt via road check in vehicle)
+    // world bounds (sailing player rides the boat, clamped by water test)
     pl.x = clamp(pl.x, 90, WORLD_W - 90);
-    pl.y = clamp(pl.y, 90, SEA_Y + 130);
+    pl.y = clamp(pl.y, 90, WORLD_H - 80);
     v.x = clamp(v.x, 90, WORLD_W - 90);
     v.y = clamp(v.y, 90, SEA_Y + 60);
     updateNpcs(state.npcs, dt, state.t);
@@ -206,21 +296,33 @@ function update(dt) {
   // prompt line
   state.prompt = null;
   if (!state.shotMode && !frozen) {
-    if (state.driving) state.prompt = 'E — step off the sail-cart';
+    if (state.sailing) {
+      state.prompt = shoreLanding(state.boat) && state.boat.speed <= 280
+        ? 'E — step ashore ⚓'
+        : 'W raise sail · A/D steer · sail to a shore to land';
+    }
+    else if (state.driving) state.prompt = 'E — step off the sail-cart';
+    else if (dist(pl.x, pl.y, state.boat.x, state.boat.y) < 280 &&
+             dist(pl.x, pl.y, state.boat.x, state.boat.y) <= dist(pl.x, pl.y, v.x, v.y))
+      state.prompt = 'E — board Mira’s sailboat ⛵ (Lantern Isle east!)';
     else if (dist(pl.x, pl.y, v.x, v.y) < 230) state.prompt = 'E — ride the sail-cart ⛵';
     else {
       const dark = SHRINES.find((s) => !state.quest.lit.has(s.id) && dist(pl.x, pl.y, s.x, s.y) < 190);
       const npc = nearestNpc(state.npcs, pl.x, pl.y);
-      if (dark) state.prompt = `SPACE — light the ${dark.name} 🔥`;
+      if (!state.quest.chestOpened && dist(pl.x, pl.y, ISLE_CHEST.x, ISLE_CHEST.y) < 190)
+        state.prompt = 'SPACE — open the treasure chest ★';
+      else if (dark) state.prompt = `SPACE — light the ${dark.name} 🔥`;
       else if (npc && !state.dialogue) state.prompt = `SPACE — talk to ${npc.name}`;
       else if (nearestLitShrine(state.quest, pl.x, pl.y)) state.prompt = 'F — fast-travel to the next lit shrine';
     }
   }
 
   // camera follows with lookahead
-  const focus = state.driving ? v : pl;
-  const lookX = state.driving ? Math.cos(v.angle) * clamp(Math.abs(v.speed) * 0.34, 0, 320) : pl.vx * 0.32;
-  const lookY = state.driving ? Math.sin(v.angle) * clamp(Math.abs(v.speed) * 0.34, 0, 320) : pl.vy * 0.32;
+  const focus = state.sailing ? state.boat : state.driving ? v : pl;
+  const lookX = state.sailing ? Math.cos(state.boat.angle) * clamp(state.boat.speed * 0.34, 0, 320)
+    : state.driving ? Math.cos(v.angle) * clamp(Math.abs(v.speed) * 0.34, 0, 320) : pl.vx * 0.32;
+  const lookY = state.sailing ? Math.sin(state.boat.angle) * clamp(state.boat.speed * 0.34, 0, 320)
+    : state.driving ? Math.sin(v.angle) * clamp(Math.abs(v.speed) * 0.34, 0, 320) : pl.vy * 0.32;
   if (!state.shotMode) {
     const k = 1 - Math.exp(-dt * 3.4);
     state.cam.x += (focus.x + lookX - state.cam.x) * k;
@@ -270,7 +372,7 @@ function updateDiscovery() {
 function updateWolves(dt) {
   const night = darknessAt(state.dayT);
   const pl = state.player;
-  if (night > 0.5 && state.wolves.length < 3 && Math.random() < dt * 0.05 && !state.driving) {
+  if (night > 0.5 && state.wolves.length < 3 && Math.random() < dt * 0.05 && !state.driving && !state.sailing) {
     const a = Math.random() * 6.28;
     state.wolves.push({ x: pl.x + Math.cos(a) * 900, y: pl.y + Math.sin(a) * 700, phase: Math.random() * 6, hp: 1 });
   }
@@ -316,7 +418,8 @@ function drawWolf(ctx2, cam, w, t) {
 // ---- render ---------------------------------------------------------------
 function render() {
   const cam = state.cam, t = state.t;
-  const night = darknessAt(state.dayT);
+  // storm gloom counts as darkness for lanterns: their glow carries further
+  const night = clamp(darknessAt(state.dayT) + state.storm * 0.55, 0, 1);
   drawTerrain(ctx, cam, t);
   const p = projector(cam);
 
@@ -351,7 +454,7 @@ function render() {
     ctx.moveTo(x + 6, y); ctx.lineTo(x + 6 - sway, y - 24 * r.s);
     ctx.stroke();
   }
-  if (state.player.clickTarget && !state.driving) {
+  if (state.player.clickTarget && !state.driving && !state.sailing) {
     const x = p.x(state.player.clickTarget.x), y = p.y(state.player.clickTarget.y);
     ctx.strokeStyle = 'rgba(255,201,77,0.95)'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.ellipse(x, y, 18 + Math.sin(t * 6) * 4, 8, 0, 0, 6.29); ctx.stroke();
@@ -381,20 +484,32 @@ function render() {
       drawCharacter(ctx, cam, seat, t, { scale: 1.26, night });
     }
   });
-  if (!state.driving) push(state.player.y, () => drawCharacter(ctx, cam, state.player, t, { night }));
+  push(ISLE_CHEST.y, () => drawChest(ctx, cam, ISLE_CHEST, state.quest.chestOpened, t));
+  push(state.boat.y, () => {
+    drawBoat(ctx, cam, state.boat, t, night, state.wind);
+    if (state.sailing) {
+      const seat = { ...state.player, x: state.boat.x - Math.cos(state.boat.angle) * 26, y: state.boat.y - 74, moving: false };
+      drawCharacter(ctx, cam, seat, t, { scale: 1.22, night });
+    }
+  });
+  if (!state.driving && !state.sailing) push(state.player.y, () => drawCharacter(ctx, cam, state.player, t, { night }));
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.fn();
 
   if (state.attract) labelPill(ctx, VIEW_W / 2, VIEW_H - 196, '✦ attract mode — press any key to play ✦', { size: 18 });
   drawSkyTint(ctx, state.dayT, t);
-  drawWeather(ctx, state.region, state.dayT, t, cam.x, cam.y);
-  if (night < 0.55) drawBirds(ctx, t, state.dayT);
+  if (state.storm > 0.03 || state.flash > 0.02)
+    drawStorm(ctx, t, state.storm, state.wind.angle, state.flash, state.boltSeed);
+  else
+    drawWeather(ctx, state.region, state.dayT, t, cam.x, cam.y);
+  if (night < 0.55 && state.storm < 0.1) drawBirds(ctx, t, state.dayT);
   drawVignette(ctx);
 
   const overlay = state.showMap || state.showQuests || state.showHelp;
   if (!overlay) {
     drawQuestPanel(ctx, state);
     drawCompass(ctx, state);
+    drawStormChip(ctx, state);
     drawStatus(ctx, state);
     drawBars(ctx, state);
     drawMinimap(ctx, state);

@@ -105,6 +105,83 @@ export function drawWeather(ctx, region, dayT, t, camX, camY) {
   }
 }
 
+// ---- storm front ----------------------------------------------------------
+// A storm rolls over the Vale on a fixed cycle: first front ~55s in, then a
+// 37-second blow every 150 seconds, ramping in and out over ~6 seconds.
+// Intensity 0..1 drives darkness, rain, gusts (boat/cart drift) and thunder.
+export function stormAt(t) {
+  const phase = t % 150;
+  if (phase < 55 || phase > 92) return 0;
+  const ramp = Math.min((phase - 55) / 6, (92 - phase) / 6, 1);
+  return clamp(ramp, 0, 1) * (0.82 + 0.18 * Math.sin(t * 0.9));
+}
+
+// Dark scudding clouds, slanted rain, occasional lightning flash + bolt.
+// flash is 0..1 (decays in main); boltSeed picks the bolt's shape/position.
+export function drawStorm(ctx, t, intensity, windAngle = 0.6, flash = 0, boltSeed = 0) {
+  if (intensity <= 0.01 && flash <= 0.01) return;
+  // storm gloom — lanterns matter now
+  ctx.fillStyle = `rgba(24,32,48,${0.42 * intensity})`;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  // cloud deck: layered dark puffs racing downwind
+  const drift = (t * (46 + 70 * intensity)) % (VIEW_W + 520);
+  for (let layer = 0; layer < 2; layer++) {
+    for (let i = 0; i < 9; i++) {
+      const cx = ((hash2(i, 101 + layer) * (VIEW_W + 520) + drift * (layer ? 1.35 : 1)) % (VIEW_W + 520)) - 260;
+      const cy = 26 + layer * 64 + hash2(i, 103 + layer) * 54;
+      const r = (120 + hash2(i, 105 + layer) * 130) * (layer ? 0.8 : 1.15);
+      const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
+      const a = (layer ? 0.44 : 0.62) * intensity;
+      g.addColorStop(0, `rgba(38,46,62,${a})`);
+      g.addColorStop(1, 'rgba(38,46,62,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.42, 0, 0, 6.29); ctx.fill();
+    }
+  }
+  // rain streaks, slanted by the wind
+  const slant = Math.cos(windAngle) * 13;
+  ctx.strokeStyle = `rgba(196,226,250,${0.62 * intensity})`;
+  ctx.lineWidth = 2; ctx.lineCap = 'round';
+  ctx.beginPath();
+  const drops = Math.floor(240 * intensity);
+  for (let i = 0; i < drops; i++) {
+    const sx = ((hash2(i, 111) * (VIEW_W + 240) + t * (180 + slant * 9)) % (VIEW_W + 240)) - 120;
+    const sy = ((hash2(i, 112) * VIEW_H + t * 880) % VIEW_H);
+    ctx.moveTo(sx, sy); ctx.lineTo(sx + slant, sy + 26);
+  }
+  ctx.stroke();
+  // wind-blown spray flecks low over the ground
+  ctx.strokeStyle = `rgba(255,255,255,${0.3 * intensity})`;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  for (let i = 0; i < 40 * intensity; i++) {
+    const sx = ((hash2(i, 121) * (VIEW_W + 300) + t * 620) % (VIEW_W + 300)) - 150;
+    const sy = 300 + hash2(i, 122) * (VIEW_H - 340);
+    ctx.moveTo(sx, sy); ctx.lineTo(sx + 44, sy + Math.sin(windAngle) * 10);
+  }
+  ctx.stroke();
+  if (flash > 0.02) {
+    ctx.fillStyle = `rgba(235,242,255,${0.5 * flash})`;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    if (flash > 0.35) { // jagged bolt from the cloud deck
+      const bx = 140 + hash2(boltSeed, 131) * (VIEW_W - 280);
+      ctx.strokeStyle = `rgba(255,252,220,${0.95 * flash})`;
+      ctx.lineWidth = 4.5; ctx.lineJoin = 'round';
+      ctx.shadowColor = 'rgba(190,210,255,0.9)'; ctx.shadowBlur = 22;
+      ctx.beginPath();
+      let px = bx, py = 30;
+      ctx.moveTo(px, py);
+      for (let i = 0; i < 7; i++) {
+        px += (hash2(boltSeed * 7 + i, 132) - 0.5) * 92;
+        py += 52 + hash2(boltSeed * 7 + i, 133) * 40;
+        ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+  }
+}
+
 export function drawVignette(ctx) {
   const g = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.42, VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.98);
   g.addColorStop(0, 'rgba(20,26,20,0)');
