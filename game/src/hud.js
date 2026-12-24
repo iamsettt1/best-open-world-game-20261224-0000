@@ -1,0 +1,264 @@
+// hud.js — quest panel, compass, bars, banners, dialogue, prompts, help and
+// quest-log overlays. Text is deliberately BIG: it must read when shrunk.
+import { VIEW_W, VIEW_H, roundRect, clamp, dist } from './config.js';
+import { clockLabel } from './day-night.js';
+import { sideObjectives, litCount } from './quests.js';
+
+function panel(ctx, x, y, w, h, alpha = 0.82) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
+  ctx.fillStyle = `rgba(28,38,34,${alpha})`;
+  roundRect(ctx, x, y, w, h, 16); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,201,77,0.75)'; ctx.lineWidth = 2;
+  roundRect(ctx, x, y, w, h, 16); ctx.stroke();
+}
+
+export function drawQuestPanel(ctx, state) {
+  const obj = state.objective;
+  const d = Math.round(dist(state.player.x, state.player.y, obj.x, obj.y) / 10);
+  panel(ctx, 18, 16, 452, 118);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffc94d';
+  ctx.font = '900 15px Georgia, serif';
+  ctx.fillText('✦ MAIN QUEST', 38, 44);
+  ctx.fillStyle = '#fff6e0';
+  ctx.font = '900 25px Georgia, serif';
+  ctx.fillText(obj.title, 38, 76);
+  ctx.fillStyle = '#d8e8d0';
+  ctx.font = '700 18.5px Georgia, serif';
+  ctx.fillText(obj.detail, 38, 104);
+  // distance + direction arrow chip
+  const ang = Math.atan2(obj.y - state.player.y, obj.x - state.player.x);
+  ctx.fillStyle = 'rgba(255,182,46,0.92)';
+  roundRect(ctx, 376, 30, 82, 40, 20); ctx.fill();
+  ctx.save();
+  ctx.translate(398, 50); ctx.rotate(ang);
+  ctx.fillStyle = '#5a3d10';
+  ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 7); ctx.lineTo(-3, 0); ctx.lineTo(-7, -7); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#5a3d10';
+  ctx.font = '900 17px Georgia, serif';
+  ctx.fillText(`${d}m`, 412, 57);
+  // shrine flames row
+  for (let i = 0; i < 7; i++) {
+    const fx = 44 + i * 34, fy = 124;
+    ctx.fillStyle = i < litCount(state.quest) ? '#ffb62e' : 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(fx, fy - 13);
+    ctx.quadraticCurveTo(fx + 8, fy - 2, fx + 5, fy + 6);
+    ctx.quadraticCurveTo(fx, fy + 10, fx - 5, fy + 6);
+    ctx.quadraticCurveTo(fx - 8, fy - 2, fx, fy - 13);
+    ctx.fill();
+  }
+}
+
+export function drawCompass(ctx, state) {
+  const w = 338, x = (VIEW_W - w) / 2, y = 14;
+  panel(ctx, x, y, w, 44, 0.66);
+  const heading = state.driving ? state.vehicle.angle : state.player.angle;
+  const dirs = [['N', -Math.PI / 2], ['NE', -Math.PI / 4], ['E', 0], ['SE', Math.PI / 4], ['S', Math.PI / 2], ['SW', 3 * Math.PI / 4], ['W', Math.PI], ['NW', -3 * Math.PI / 4]];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const [label, a] of dirs) {
+    let rel = a - heading;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    if (Math.abs(rel) > 1.25) continue;
+    const sx = VIEW_W / 2 + (rel / 1.25) * (w / 2 - 26);
+    const main = label.length === 1;
+    ctx.fillStyle = label === 'N' ? '#ff8a70' : main ? '#fff6e0' : 'rgba(230,240,225,0.75)';
+    ctx.font = main ? '900 24px Georgia, serif' : '800 16px Georgia, serif';
+    ctx.fillText(label, sx, y + 23);
+  }
+  // task marker on compass
+  const obj = state.objective;
+  let rel = Math.atan2(obj.y - state.player.y, obj.x - state.player.x) - heading;
+  while (rel > Math.PI) rel -= Math.PI * 2;
+  while (rel < -Math.PI) rel += Math.PI * 2;
+  if (Math.abs(rel) <= 1.25) {
+    const sx = VIEW_W / 2 + (rel / 1.25) * (w / 2 - 26);
+    ctx.fillStyle = '#ffcf3f';
+    ctx.font = '900 22px Georgia, serif';
+    ctx.fillText('★', sx, y + 22);
+  }
+  ctx.fillStyle = '#ffc94d';
+  ctx.beginPath();
+  ctx.moveTo(VIEW_W / 2 - 8, y + 44); ctx.lineTo(VIEW_W / 2 + 8, y + 44); ctx.lineTo(VIEW_W / 2, y + 54);
+  ctx.closePath(); ctx.fill();
+}
+
+export function drawStatus(ctx, state) {
+  const w = 300, x = VIEW_W - w - 18, y = 16;
+  panel(ctx, x, y, w, 76);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.font = '900 23px Georgia, serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText(`◉ ${state.player.coins}`, x + 20, y + 36);
+  ctx.fillStyle = '#ffe27a';
+  ctx.fillText(`★ ${state.quest.shards}/30`, x + 128, y + 36);
+  ctx.fillStyle = '#fff6e0';
+  ctx.font = '800 20px Georgia, serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(clockLabel(state.dayT), x + w - 18, y + 36);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#bfe3c8';
+  ctx.font = '700 17px Georgia, serif';
+  ctx.fillText(state.region, x + 20, y + 64);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#d8e8d0';
+  ctx.fillText(state.driving ? '⛵ sail-cart' : '🥾 on foot', x + w - 18, y + 64);
+}
+
+export function drawBars(ctx, state) {
+  const x = 18, y = VIEW_H - 96;
+  panel(ctx, x, y, 330, 78, 0.72);
+  const bar = (by, frac, color, label) => {
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    roundRect(ctx, x + 76, by, 232, 17, 8); ctx.fill();
+    ctx.fillStyle = color;
+    if (frac > 0.01) { roundRect(ctx, x + 76, by, Math.max(17, 232 * clamp(frac, 0, 1)), 17, 8); ctx.fill(); }
+    ctx.fillStyle = '#fff6e0';
+    ctx.font = '900 16px Georgia, serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + 18, by + 9);
+  };
+  bar(y + 14, state.player.health / 100, '#e85a6a', '♥ HP');
+  bar(y + 44, state.player.stamina / state.player.maxStamina, '#5fd68a', '⚡ RUN');
+  if (state.driving) {
+    const kmh = Math.round(Math.abs(state.vehicle.speed) * 0.09);
+    panel(ctx, x + 346, y - 58, 210, 88, 0.82);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff6e0';
+    ctx.font = '900 44px Georgia, serif';
+    ctx.fillText(String(kmh), x + 451, y - 8);
+    ctx.fillStyle = '#ffc94d';
+    ctx.font = '800 16px Georgia, serif';
+    ctx.fillText(state.onRoad ? 'km/h · LANTERN ROAD' : 'km/h · rough ground', x + 451, y + 18);
+  }
+}
+
+export function drawControlsHint(ctx, state) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.font = '700 16.5px Georgia, serif';
+  const text = state.driving
+    ? 'W/S drive · A/D steer · E step off · M map · Q quests · H help'
+    : 'WASD move · SHIFT sprint · E sail-cart · SPACE talk / light · M map · Q quests · H help';
+  const w = ctx.measureText(text).width + 36;
+  ctx.fillStyle = 'rgba(28,38,34,0.62)';
+  roundRect(ctx, VIEW_W / 2 - w / 2, VIEW_H - 42, w, 32, 16); ctx.fill();
+  ctx.fillStyle = 'rgba(255,246,224,0.94)';
+  ctx.fillText(text, VIEW_W / 2, VIEW_H - 20);
+}
+
+export function drawBanner(ctx, state) {
+  if (!state.banner) return;
+  const { title, sub, age, ttl } = state.banner;
+  const a = clamp(Math.min(age / 0.45, (ttl - age) / 0.7), 0, 1);
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 4;
+  ctx.fillStyle = '#ffc94d';
+  ctx.font = '900 21px Georgia, serif';
+  ctx.fillText('✦  ✦  ✦', VIEW_W / 2, 148);
+  ctx.fillStyle = '#fff8e6';
+  ctx.font = '900 52px Georgia, serif';
+  ctx.fillText(title, VIEW_W / 2, 202);
+  if (sub) {
+    ctx.fillStyle = '#ffe9b8';
+    ctx.font = '700 24px Georgia, serif';
+    ctx.fillText(sub, VIEW_W / 2, 238);
+  }
+  ctx.restore();
+}
+
+export function drawPrompt(ctx, state) {
+  if (!state.prompt) return;
+  ctx.font = '800 20px Georgia, serif';
+  const w = ctx.measureText(state.prompt).width + 44;
+  const x = VIEW_W / 2 - w / 2, y = VIEW_H - 150;
+  ctx.fillStyle = 'rgba(28,38,34,0.88)';
+  roundRect(ctx, x, y, w, 42, 21); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,201,77,0.9)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#fff6e0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(state.prompt, VIEW_W / 2, y + 22);
+}
+
+export function drawDialogue(ctx, state) {
+  if (!state.dialogue) return;
+  const { name, text } = state.dialogue;
+  const w = 716, h = 124, x = (VIEW_W - w) / 2, y = VIEW_H - h - 100;
+  panel(ctx, x, y, w, h, 0.92);
+  ctx.fillStyle = '#ffc94d';
+  ctx.font = '900 23px Georgia, serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(name, x + 30, y + 42);
+  ctx.fillStyle = '#fff6e0';
+  ctx.font = '600 23px Georgia, serif';
+  wrapText(ctx, text, x + 30, y + 78, w - 60, 30);
+  ctx.fillStyle = 'rgba(255,233,184,0.85)';
+  ctx.font = '700 16px Georgia, serif'; ctx.textAlign = 'right';
+  ctx.fillText('SPACE ▸', x + w - 26, y + h - 16);
+}
+function wrapText(ctx, text, x, y, maxW, lh) {
+  const words = text.split(' ');
+  let line = '', yy = y;
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word;
+    if (ctx.measureText(test).width > maxW && line) { ctx.fillText(line, x, yy); line = word; yy += lh; }
+    else line = test;
+  }
+  ctx.fillText(line, x, yy);
+}
+
+export function drawQuestLog(ctx, state) {
+  ctx.fillStyle = 'rgba(24,30,26,0.55)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const w = 640, h = 430, x = (VIEW_W - w) / 2, y = 150;
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffc94d';
+  ctx.font = '900 32px Georgia, serif';
+  ctx.fillText('✦ Quest Log', x + 36, y + 58);
+  ctx.fillStyle = '#fff6e0';
+  ctx.font = '900 23px Georgia, serif';
+  ctx.fillText(state.objective.title, x + 36, y + 106);
+  ctx.font = '600 20px Georgia, serif';
+  ctx.fillStyle = '#d8e8d0';
+  ctx.fillText(state.objective.detail, x + 36, y + 138);
+  ctx.fillStyle = '#ffc94d';
+  ctx.font = '900 20px Georgia, serif';
+  ctx.fillText('Side tasks', x + 36, y + 192);
+  ctx.fillStyle = '#fff6e0';
+  ctx.font = '600 20px Georgia, serif';
+  sideObjectives(state.quest).forEach((line, i) => ctx.fillText(`•  ${line}`, x + 44, y + 230 + i * 36));
+  ctx.fillStyle = 'rgba(255,233,184,0.85)';
+  ctx.font = '700 16px Georgia, serif'; ctx.textAlign = 'right';
+  ctx.fillText('Q / Esc — close', x + w - 28, y + h - 22);
+}
+
+export function drawHelp(ctx) {
+  ctx.fillStyle = 'rgba(24,30,26,0.6)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const w = 720, h = 520, x = (VIEW_W - w) / 2, y = 120;
+  panel(ctx, x, y, w, h, 0.95);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffc94d';
+  ctx.font = '900 34px Georgia, serif';
+  ctx.fillText('AURELIA VALE — The Lantern Road', x + 40, y + 60);
+  ctx.fillStyle = '#fff6e0';
+  ctx.font = '600 20.5px Georgia, serif';
+  const lines = [
+    'Light the 7 shrine lanterns scattered across the Vale.',
+    '',
+    'WASD / arrows — walk        SHIFT — sprint (stamina)',
+    'E — enter / leave the sail-cart   W/S + A/D — drive & steer',
+    'SPACE — talk, light shrines, collect      Click — walk there',
+    'M — full map      Q — quest log      F — fast-travel (at a lit shrine)',
+    'H — this help     0 — mute music     Esc — close panels',
+    '',
+    'Roads are fast; rough ground is slow. Wolves hunt at night —',
+    'your lantern keeps them back. Rain falls in the marsh and',
+    'pine forest, snow on Snowpeak, embers at the volcano.',
+    'Find 30 star-shards, 5 lost sheep, and help everyone you meet.',
+  ];
+  lines.forEach((line, i) => ctx.fillText(line, x + 40, y + 112 + i * 34));
+}
