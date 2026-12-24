@@ -16,6 +16,14 @@ import { drawSkyTint, drawWeather, drawVignette, darknessAt, stormAt, drawStorm 
 import { makeAudio } from './audio-synth.js';
 import { makeInput } from './input.js';
 import { applyShot } from './shots.js';
+import {
+  makeSystems, waterKindAt, castLine, stepFishing, reelIn, craft, eatMeal, useOil,
+  buyGood, sellGood, buySatchel, stepEvents, stepBuffs, tryEventInteract, eventLabel,
+  EVENT_KINDS, CAMPFIRES, MARKETS, nearestCampfire, nearestMarket,
+  drawCampfire, drawMarketStall, drawFishing, drawEventWorld,
+  drawSatchelStrip, drawEventChip, drawReelBar, drawInventory, drawTradePanel,
+  drawCampfirePanel, speedMul, lanternMul,
+} from './systems.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -42,7 +50,9 @@ const state = {
   wolves: [],
   banner: { title: 'AURELIA VALE', sub: 'The Lantern Road — light the 7 shrines', age: 0, ttl: 6 },
   dialogue: null, prompt: null,
+  sys: makeSystems(), // fishing/crafting, trade cargo, world events
   showMap: false, showQuests: false, showHelp: false,
+  showInv: false, showCampfire: false, tradeMarketId: null,
   idleT: 0, attract: false, attractWaypoint: 0,
   shotMode: null, objective: null,
   computeObjective() { return currentObjective(this.quest); },
@@ -71,6 +81,18 @@ function interact() {
     if (npc) npcQuestHook(npc);
     return;
   }
+  if (state.sys.fishing) { // SPACE again: reel in / strike on the bite
+    const res = reelIn(state.sys);
+    if (res && res.type === 'caught') {
+      pl.coins += res.perfect ? 6 : 0;
+      audio.chime('pickup');
+      banner(`${res.perfect ? 'Perfect catch! ' : 'Caught: '}${res.fish.icon} ${res.fish.name}`,
+        `In your satchel (I) · cook it at a campfire 🔥${res.perfect ? ' · +6◉ style bonus' : ''}`, 3.2);
+    } else if (res && res.type === 'escaped') {
+      banner('It slipped the hook…', 'Stop the marker in the gold zone next bite 🎣', 2.4);
+    }
+    return;
+  }
   if (!state.quest.chestOpened && dist(pl.x, pl.y, ISLE_CHEST.x, ISLE_CHEST.y) < 190) {
     state.quest.chestOpened = true;
     pl.coins += 120;
@@ -88,8 +110,35 @@ function interact() {
       state.quest.finished ? 'The whole Lantern Road shines — you did it!' : `+40 coins · next: ${state.objective.detail.split('—')[0].replace('Reach the ', '')}`, 5);
     return;
   }
+  const evDone = tryEventInteract(state.sys, pl);
+  if (evDone) { payEvent(evDone.event); return; }
+  if (nearestCampfire(pl.x, pl.y)) { state.showCampfire = true; audio.chime('talk'); return; }
   const npc = nearestNpc(state.npcs, pl.x, pl.y);
   if (npc) { say(npc, 0); return; }
+  if (waterKindAt(pl.x, pl.y)) { // cast a line at the water's edge
+    castLine(state.sys, pl);
+    audio.chime('talk');
+    banner('🎣 Line cast', 'Wait for the bite, then SPACE — stop the marker in the gold!', 2.6);
+  }
+}
+// Pay out a finished world event (banner + coins / shard / meal).
+function payEvent(ev) {
+  const pl = state.player, sys = state.sys;
+  audio.chime('shrine');
+  if (ev.kind === 'traveler') {
+    pl.coins += 45;
+    banner('🧭 Traveler guided home! +45◉', '“The lantern-keeper found me!” — word spreads');
+  } else if (ev.kind === 'wolves') {
+    pl.coins += 40; sys.meals++;
+    banner('🐺 Wolf pack scattered! +40◉', 'The road is safe — a grateful farmer adds a meal 🍲');
+  } else if (ev.kind === 'meteor') {
+    pl.coins += 30;
+    state.quest.shards = Math.min(30, state.quest.shards + 1);
+    banner(`☄️ Meteor shard claimed! ★ ${state.quest.shards}/30`, '+30◉ · still warm from the sky');
+  } else if (ev.kind === 'caravan') {
+    pl.coins += 70;
+    banner(`🐴 Caravan delivered to ${ev.destName}! +70◉`, 'The merchant pays well for a safe road');
+  }
 }
 function npcQuestHook(npc) {
   const q = state.quest, pl = state.player;
@@ -204,11 +253,46 @@ function update(dt) {
   if (input.wasPressed('KeyM')) state.showMap = !state.showMap;
   if (input.wasPressed('KeyQ')) state.showQuests = !state.showQuests;
   if (input.wasPressed('KeyH')) state.showHelp = !state.showHelp;
-  if (input.wasPressed('Escape')) { state.showMap = state.showQuests = state.showHelp = false; state.dialogue = null; }
+  if (input.wasPressed('KeyI')) state.showInv = !state.showInv;
+  if (input.wasPressed('Escape')) {
+    state.showMap = state.showQuests = state.showHelp = state.showInv = state.showCampfire = false;
+    state.tradeMarketId = null; state.dialogue = null;
+  }
   if (input.wasPressed('Digit0')) banner(audio.toggleMute() ? 'Music off' : 'Music on', '', 1.6);
-  if (input.wasPressed('KeyE') && !state.showMap) pressE();
-  if (input.wasPressed('Space') && !state.showMap && !state.driving && !state.sailing) interact();
-  if (input.wasPressed('KeyF') && !state.driving && !state.sailing) fastTravel();
+  if (input.wasPressed('KeyU') && !state.driving && !state.sailing) {
+    const res = useOil(state.sys);
+    banner(res.ok ? '🪔 Lantern oil' : 'No oil yet', res.msg, 2.8);
+    if (res.ok) audio.chime('pickup');
+  }
+  if (input.wasPressed('KeyT') && !state.driving && !state.sailing) {
+    if (state.tradeMarketId) state.tradeMarketId = null;
+    else {
+      const market = nearestMarket(pl.x, pl.y);
+      if (market) { state.tradeMarketId = market.id; audio.chime('talk'); }
+    }
+  }
+  // panel number keys: campfire recipes, trade buy/sell, satchel eat
+  const digit = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].findIndex((c) => input.wasPressed(c));
+  if (digit >= 0) {
+    const shift = input.isDown('ShiftLeft', 'ShiftRight');
+    let res = null;
+    if (state.showCampfire && digit < 4) res = craft(state.sys, pl, ['cook', 'eat', 'oil', 'patch'][digit]);
+    else if (state.tradeMarketId) {
+      const market = MARKETS.find((m) => m.id === state.tradeMarketId);
+      const goodId = ['salt', 'silk', 'spice', 'timber'][digit];
+      if (digit === 4 && market.id === 'harbor') res = buySatchel(state.sys, pl);
+      else if (goodId) res = market.id === 'harbor' && !shift
+        ? buyGood(state.sys, pl, goodId) : sellGood(state.sys, pl, market, goodId);
+    } else if (state.showInv && digit === 0) res = eatMeal(state.sys, pl);
+    if (res) { banner(res.ok ? '✦' : 'Not yet', res.msg, 3.2); if (res.ok) audio.chime('pickup'); }
+  }
+  const panelOpen = state.showCampfire || state.tradeMarketId;
+  if (input.wasPressed('KeyE') && !state.showMap && !panelOpen) pressE();
+  if (input.wasPressed('Space') && !state.showMap && !state.driving && !state.sailing) {
+    if (state.showCampfire) state.showCampfire = false;
+    else if (!state.tradeMarketId) interact();
+  }
+  if (input.wasPressed('KeyF') && !state.driving && !state.sailing && !panelOpen) fastTravel();
 
   // idle attract: after 20s without input a gentle autopilot walks the road
   const dir = input.moveDir();
@@ -217,20 +301,21 @@ function update(dt) {
   if (state.idleT > 20 && !state.shotMode) state.attract = true;
   if (anyInput) state.attract = false;
 
-  const frozen = state.showMap || state.showQuests || state.showHelp;
+  const frozen = state.showMap || state.showQuests || state.showHelp || state.showCampfire || state.tradeMarketId;
   if (!frozen && !state.shotMode) {
     if (state.sailing) {
       const throttle = (input.isDown('KeyW', 'ArrowUp') ? 1 : 0) + (input.isDown('KeyS', 'ArrowDown') ? -1 : 0);
       const steer = (input.isDown('KeyD', 'ArrowRight') ? 1 : 0) + (input.isDown('KeyA', 'ArrowLeft') ? -1 : 0);
       const b = state.boat;
       updateBoat(b, { throttle, steer }, dt, state.wind, state.storm,
-        (x, y) => inWater(x, y) && x > 70 && x < WORLD_W - 70 && y > 70 && y < WORLD_H - 60);
+        (x, y) => inWater(x, y) && x > 70 && x < WORLD_W - 70 && y > 70 && y < WORLD_H - 60,
+        speedMul(state.sys));
       pl.x = b.x; pl.y = b.y; pl.angle = b.angle; pl.face = Math.cos(b.angle) >= 0 ? 1 : -1;
       pl.stamina = clamp(pl.stamina + 14 * dt, 0, pl.maxStamina);
     } else if (state.driving) {
       const throttle = (input.isDown('KeyW', 'ArrowUp') ? 1 : 0) + (input.isDown('KeyS', 'ArrowDown') ? -1 : 0);
       const steer = (input.isDown('KeyD', 'ArrowRight') ? 1 : 0) + (input.isDown('KeyA', 'ArrowLeft') ? -1 : 0);
-      state.onRoad = updateVehicle(v, { throttle, steer }, dt);
+      state.onRoad = updateVehicle(v, { throttle, steer }, dt, speedMul(state.sys));
       if (state.storm > 0.05) { // storm gusts shove the sail-cart sideways
         const push = state.storm * state.wind.gust * 165 * dt;
         v.x += Math.cos(state.wind.angle) * push;
@@ -259,7 +344,9 @@ function update(dt) {
       }
       if (dir.active) pl.clickTarget = null;
       const prevX = pl.x, prevY = pl.y;
-      updatePlayer(pl, wish, input.isDown('ShiftLeft', 'ShiftRight'), dt);
+      updatePlayer(pl, wish, input.isDown('ShiftLeft', 'ShiftRight'), dt,
+        state.sys.fedT > 0 ? 0.5 : 1);
+      if (state.sys.fishing && dir.active) state.sys.fishing = null; // walking reels in
       // feet stay on land / piers / Lantern Isle (lake + river stay wadeable);
       // the open sea needs the sailboat
       const feetOk = (x, y) => walkableLand(x, y) || inLake(x, y) || distToRiver(x, y) < 95;
@@ -279,6 +366,22 @@ function update(dt) {
     updatePickups(dt);
     updateWolves(dt);
     updateDiscovery();
+    // depth systems: buffs, fishing bite timer, rotating world events
+    stepBuffs(state.sys, dt);
+    const fishRes = stepFishing(state.sys, dt);
+    if (fishRes && fishRes.type === 'bite') { audio.chime('pickup'); banner('🎣 BITE!', 'SPACE — stop the marker in the gold!', 1.6); }
+    if (fishRes && fishRes.type === 'escaped') banner('It slipped away…', 'Cast again with SPACE at the water 🎣', 2.2);
+    for (const notice of stepEvents(state.sys, dt, pl)) {
+      if (notice.type === 'spawned') {
+        audio.chime('shrine');
+        banner(`${EVENT_KINDS[notice.event.kind].icon} ${EVENT_KINDS[notice.event.kind].title}`,
+          `${eventLabel(notice.event)} · ◆ marker on your map`, 5);
+      } else if (notice.type === 'done') payEvent(notice.event);
+      else if (notice.type === 'expired')
+        banner('The moment passes…', `${EVENT_KINDS[notice.event.kind].title} — another chance will come`, 3);
+      else if (notice.type === 'demand')
+        banner('⚖ Market demand shifts!', `${notice.good.name} now pays ×1.5 at ${notice.market.name}`, 4);
+    }
     if (state.quest.run) {
       state.quest.run.timeLeft -= dt;
       if (dist(pl.x, pl.y, state.quest.run.x, state.quest.run.y) < 220) {
@@ -302,6 +405,8 @@ function update(dt) {
         : 'W raise sail · A/D steer · sail to a shore to land';
     }
     else if (state.driving) state.prompt = 'E — step off the sail-cart';
+    else if (state.sys.fishing)
+      state.prompt = state.sys.fishing.phase === 'bite' ? '🎣 BITE! SPACE — reel in the gold!' : '🎣 Waiting for a bite… (move to reel in)';
     else if (dist(pl.x, pl.y, state.boat.x, state.boat.y) < 280 &&
              dist(pl.x, pl.y, state.boat.x, state.boat.y) <= dist(pl.x, pl.y, v.x, v.y))
       state.prompt = 'E — board Mira’s sailboat ⛵ (Lantern Isle east!)';
@@ -309,10 +414,21 @@ function update(dt) {
     else {
       const dark = SHRINES.find((s) => !state.quest.lit.has(s.id) && dist(pl.x, pl.y, s.x, s.y) < 190);
       const npc = nearestNpc(state.npcs, pl.x, pl.y);
-      if (!state.quest.chestOpened && dist(pl.x, pl.y, ISLE_CHEST.x, ISLE_CHEST.y) < 190)
+      const market = nearestMarket(pl.x, pl.y);
+      const ev = state.sys.event;
+      if (state.sys.fishing)
+        state.prompt = state.sys.fishing.phase === 'bite' ? '🎣 BITE! SPACE — reel in the gold!' : '🎣 Waiting for a bite… (move to reel in)';
+      else if (!state.quest.chestOpened && dist(pl.x, pl.y, ISLE_CHEST.x, ISLE_CHEST.y) < 190)
         state.prompt = 'SPACE — open the treasure chest ★';
       else if (dark) state.prompt = `SPACE — light the ${dark.name} 🔥`;
+      else if (ev && (ev.kind === 'traveler' || ev.kind === 'meteor') && dist(pl.x, pl.y, ev.x, ev.y) < 220)
+        state.prompt = ev.kind === 'traveler' ? 'SPACE — guide the traveler home 🧭' : 'SPACE — claim the meteor shard ☄️';
+      else if (nearestCampfire(pl.x, pl.y)) state.prompt = 'SPACE — campfire: cook fish, craft oil & sail patches 🔥';
+      else if (market) state.prompt = market.id === 'harbor'
+        ? 'T — Harbor Market: buy cargo cheap, sell it dear across the Vale ⚖'
+        : `T — trade at ${market.name} ⚖`;
       else if (npc && !state.dialogue) state.prompt = `SPACE — talk to ${npc.name}`;
+      else if (waterKindAt(pl.x, pl.y)) state.prompt = 'SPACE — cast a fishing line 🎣';
       else if (nearestLitShrine(state.quest, pl.x, pl.y)) state.prompt = 'F — fast-travel to the next lit shrine';
     }
   }
@@ -378,7 +494,7 @@ function updateWolves(dt) {
   }
   for (const w of state.wolves) {
     const d = dist(w.x, w.y, pl.x, pl.y);
-    const dirSign = d < 300 ? -1 : 1; // lantern keeps them at bay
+    const dirSign = d < 300 * lanternMul(state.sys) ? -1 : 1; // lantern (oil!) keeps them at bay
     if (d > 60) {
       w.x += ((pl.x - w.x) / d) * 215 * dirSign * dt;
       w.y += ((pl.y - w.y) / d) * 215 * dirSign * dt;
@@ -474,6 +590,12 @@ function render() {
   for (const d of state.deer) push(d.y, () => drawDeer(ctx, cam, d, t));
   for (const w of state.wolves) push(w.y, () => drawWolf(ctx, cam, w, t));
   for (const s of SHRINES) push(s.y, () => drawShrine(ctx, cam, s, state.quest.lit.has(s.id), t, night));
+  for (const fire of CAMPFIRES) if (visible(cam, fire.x, fire.y, 240))
+    push(fire.y, () => drawCampfire(ctx, cam, fire, t, night, dist(state.player.x, state.player.y, fire.x, fire.y) < 300));
+  for (const market of MARKETS) if (visible(cam, market.x, market.y, 320))
+    push(market.y, () => drawMarketStall(ctx, cam, market, t, night, state.sys.demand,
+      dist(state.player.x, state.player.y, market.x, market.y) < 340));
+  if (state.sys.event) push(state.sys.event.y + 30, () => drawEventWorld(ctx, cam, state.sys, t, night));
   for (const lm of LANDMARKS) if (visible(cam, lm.x, lm.y, 620)) push(lm.y + (lm.kind === 'bridge' ? -40 : 0), () => drawLandmark(ctx, cam, lm, t, night));
   const questNpcIds = new Set(['tomas', 'wren', 'sana', 'mira', 'pip']);
   for (const n of state.npcs) push(n.y, () => drawNpc(ctx, cam, n, t, night, questNpcIds.has(n.id)));
@@ -492,9 +614,11 @@ function render() {
       drawCharacter(ctx, cam, seat, t, { scale: 1.22, night });
     }
   });
-  if (!state.driving && !state.sailing) push(state.player.y, () => drawCharacter(ctx, cam, state.player, t, { night }));
+  if (!state.driving && !state.sailing) push(state.player.y, () =>
+    drawCharacter(ctx, cam, state.player, t, { night, lanternMul: lanternMul(state.sys) }));
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.fn();
+  drawFishing(ctx, cam, state.sys, state.player, t);
 
   if (state.attract) labelPill(ctx, VIEW_W / 2, VIEW_H - 196, '✦ attract mode — press any key to play ✦', { size: 18 });
   drawSkyTint(ctx, state.dayT, t);
@@ -505,22 +629,28 @@ function render() {
   if (night < 0.55 && state.storm < 0.1) drawBirds(ctx, t, state.dayT);
   drawVignette(ctx);
 
-  const overlay = state.showMap || state.showQuests || state.showHelp;
+  const overlay = state.showMap || state.showQuests || state.showHelp || state.showCampfire || state.tradeMarketId;
   if (!overlay) {
     drawQuestPanel(ctx, state);
     drawCompass(ctx, state);
     drawStormChip(ctx, state);
+    drawEventChip(ctx, state);
     drawStatus(ctx, state);
     drawBars(ctx, state);
     drawMinimap(ctx, state);
+    drawSatchelStrip(ctx, state);
     drawControlsHint(ctx, state);
+    drawReelBar(ctx, state);
     drawBanner(ctx, state);
     drawPrompt(ctx, state);
     drawDialogue(ctx, state);
+    if (state.showInv) drawInventory(ctx, state);
   }
   if (state.showMap) drawFullMap(ctx, state);
   if (state.showQuests) drawQuestLog(ctx, state);
   if (state.showHelp) drawHelp(ctx);
+  if (state.showCampfire) drawCampfirePanel(ctx, state);
+  if (state.tradeMarketId) drawTradePanel(ctx, state);
 }
 
 let last = performance.now();

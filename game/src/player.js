@@ -12,7 +12,8 @@ export function makePlayer(x, y) {
 }
 
 // dir: {x,y} normalized wish direction; sprint held; dt seconds.
-export function updatePlayer(pl, dir, sprint, dt) {
+// drainMul < 1 while well-fed from a campfire-cooked meal.
+export function updatePlayer(pl, dir, sprint, dt, drainMul = 1) {
   const wantSprint = sprint && pl.stamina > 1 && (dir.x || dir.y);
   const top = wantSprint ? 560 : 330;
   const accel = 2400;
@@ -27,7 +28,7 @@ export function updatePlayer(pl, dir, sprint, dt) {
     if (Math.abs(pl.vx) > 20) pl.face = pl.vx > 0 ? 1 : -1;
     pl.walkPhase += dt * (wantSprint ? 15 : 10.5);
   }
-  if (wantSprint && pl.moving) pl.stamina = clamp(pl.stamina - 26 * dt, 0, pl.maxStamina);
+  if (wantSprint && pl.moving) pl.stamina = clamp(pl.stamina - 26 * drainMul * dt, 0, pl.maxStamina);
   else pl.stamina = clamp(pl.stamina + 17 * dt, 0, pl.maxStamina);
 }
 
@@ -102,13 +103,13 @@ export function drawCharacter(ctx, cam, who, t, opts = {}) {
   ctx.lineTo(x - face * (30 + (moving ? 12 : 0)) * s, y - 60 * s - bob + flutter);
   ctx.lineTo(x - face * 12 * s, y - 56 * s - bob);
   ctx.closePath(); ctx.fill();
-  // the lantern itself + glow
-  drawHandLantern(ctx, handX, handY, s, t, opts.night || 0);
+  // the lantern itself + glow (lanternMul > 1 while crafted oil burns)
+  drawHandLantern(ctx, handX, handY, s, t, opts.night || 0, opts.lanternMul || 1);
   return { x, y, handX, handY };
 }
-export function drawHandLantern(ctx, x, y, s, t, night) {
+export function drawHandLantern(ctx, x, y, s, t, night, lanternMul = 1) {
   const flick = 0.9 + Math.sin(t * 8) * 0.1;
-  const R = (night > 0.15 ? 120 : 56) * s * flick;
+  const R = (night > 0.15 ? 120 : 56) * s * flick * lanternMul;
   const g = ctx.createRadialGradient(x, y + 12 * s, 2, x, y + 12 * s, R);
   g.addColorStop(0, `rgba(255,190,90,${0.55 + night * 0.3})`);
   g.addColorStop(1, 'rgba(255,190,90,0)');

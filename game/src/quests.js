@@ -32,13 +32,19 @@ export function currentObjective(q) {
     x: 2750, y: 3620, kind: 'done',
   };
 }
-export function sideObjectives(q) {
+export function sideObjectives(q, sys = null) {
   const list = [];
   if (q.parcel === 'to-wren') list.push('Deliver Tomas\u2019 parcel to Elder Wren');
   if (q.parcel === 'to-sana') list.push('Carry Wren\u2019s reply to Sana in the desert');
   if (q.sheepFound < 5) list.push(`Lost sheep found: ${q.sheepFound}/5 (near Windmill Farms)`);
   list.push(`Star-shards: ${q.shards}/30`);
   list.push(q.chestOpened ? 'Lantern Isle treasure: claimed! ⛵' : 'Sail to Lantern Isle — treasure chest awaits ⛵');
+  if (sys) {
+    const fish = Object.values(sys.fish).reduce((s, n) => s + n, 0);
+    list.push(`🎣 Fish caught: ${sys.stats.caught} (carrying ${fish}) — cook at campfires 🔥`);
+    list.push(`⚖ Trade profit: ${sys.stats.profit}◉ · sails Lv${sys.patchLv} · events done: ${sys.stats.eventsDone}`);
+    if (sys.event) list.push(`◆ World event active — follow the orange marker!`);
+  }
   if (q.run) list.push(`Lantern run: reach the marker in ${Math.ceil(q.run.timeLeft)}s!`);
   return list;
 }

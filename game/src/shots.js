@@ -5,6 +5,15 @@ export function applyShot(state, name) {
   const q = state.quest;
   state.shotMode = name;
   state.idleT = 0;
+  // Depth systems mid-game: fish/meals/oil in the satchel, trade cargo aboard,
+  // patched sails, silk in demand at the Castle, a meteor event on the map.
+  Object.assign(state.sys, {
+    fish: { sardine: 2, trout: 1, koi: 1 }, meals: 2, oil: 1, patchLv: 1,
+    goods: { silk: 2, spice: 1, timber: 1 }, cargoCap: 8,
+    demand: { marketId: 'castle', goodId: 'silk', t: 110 },
+    event: { kind: 'meteor', x: 4550, y: 1400, tLeft: 142, stage: 0, holdT: 0, phase: 1 },
+    stats: { caught: 9, cooked: 4, trades: 6, profit: 74, eventsDone: 2 },
+  });
   state.sailing = false; state.storm = 0; state.flash = 0;
   if (state.boat) { // Mira's sailboat moored at the Harbor dock in every preset
     state.boat.x = 2505; state.boat.y = 4045; state.boat.angle = 0.35;
@@ -69,6 +78,13 @@ export function applyShot(state, name) {
     state.banner = { title: 'Shrine Lantern Lit!  6/7', sub: 'One lantern remains — the Snowpeak Observatory', age: 1.2, ttl: 99 };
     state.dialogue = { name: 'Kael, Shrine Keeper', text: 'You came a long way, lantern-keeper. The whole road home is shining behind you.', npcId: 'kael', line: 2 };
     state.region = 'Volcano Isle';
+    // Satchel open beside the shrine campfire: fish, meals, oil, trade cargo.
+    state.showInv = true;
+    state.sys.event = null;
+    state.sys.fish = { sardine: 1, trout: 2, eel: 1, koi: 2, char: 1 };
+    state.sys.meals = 3; state.sys.oil = 2; state.sys.patchLv = 2;
+    state.sys.goods = { silk: 2, spice: 3 };
+    state.sys.oilT = 150; // crafted oil burning: lantern glow reaches far
   }
   else if (name === 'sail') {
     // Under full sail toward Lantern Isle, wake streaming (verification preset).

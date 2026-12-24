@@ -10,9 +10,10 @@ export function makeVehicle(x, y, angle = -0.5) {
 }
 
 // input: {throttle -1..1, steer -1..1}; roads are faster than rough ground.
-export function updateVehicle(v, input, dt) {
+// speedMul > 1 once sail patches are crafted at a campfire.
+export function updateVehicle(v, input, dt, speedMul = 1) {
   const onRoad = distToRoad(v.x, v.y) < 70;
-  const top = onRoad ? 980 : 640;
+  const top = (onRoad ? 980 : 640) * speedMul;
   const accel = input.throttle > 0 ? 620 : input.throttle < 0 ? -520 : 0;
   v.speed += accel * dt;
   v.speed -= v.speed * (input.throttle ? 0.22 : 0.85) * dt; // drag / coast-down

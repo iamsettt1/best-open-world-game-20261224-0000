@@ -25,12 +25,12 @@ export function makeBoat(x, y, angle = 0.35) {
 
 // input: {throttle -1..1 (raise/lower sail), steer -1..1}
 // canFloat(x,y): water test from world-data, so the hull grounds on shores.
-export function updateBoat(b, input, dt, wind, storm = 0, canFloat = () => true) {
+export function updateBoat(b, input, dt, wind, storm = 0, canFloat = () => true, speedMul = 1) {
   b.sail = clamp(b.sail + input.throttle * dt * 0.85, 0, 1);
   // point of sail: 1 = running downwind, -1 = head to wind (slow, tacking)
   const point = Math.cos(b.angle - wind.angle);
   const efficiency = 0.34 + 0.66 * Math.pow((point + 1) / 2, 0.75);
-  const top = (240 + wind.knots * 30) * efficiency * b.sail;
+  const top = (240 + wind.knots * 30) * efficiency * b.sail * speedMul; // sail patches help
   b.speed += clamp(top - b.speed, -340 * dt, 300 * dt) * (b.sail > 0.02 || b.speed > 0 ? 1 : 0);
   if (b.sail < 0.02) b.speed -= b.speed * 0.55 * dt; // coast down, sail furled
   b.speed = clamp(b.speed, 0, 1150);

@@ -2,6 +2,7 @@
 // same geography as the world: biomes, sea, lake, river, golden road, landmarks.
 import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, roundRect, clamp } from './config.js';
 import { BIOMES, ROADS, RIVER, LAKE, SEA_Y, LANDMARKS, SHRINES, LANTERN_ISLE } from './world-data.js';
+import { MARKETS, marketById, goodById, EVENT_KINDS } from './systems.js';
 
 function mapProjector(x, y, w, h) {
   return { x: (wx) => x + (wx / WORLD_W) * w, y: (wy) => y + (wy / WORLD_H) * h, sx: w / WORLD_W, sy: h / WORLD_H };
@@ -92,6 +93,36 @@ function drawMarkers(ctx, p, state, big) {
     }
     ctx.closePath(); ctx.fill(); ctx.stroke();
   }
+  // trade markets: little ⚖ coins; the in-demand market pulses gold
+  if (state.sys) {
+    for (const m of MARKETS) {
+      const hot = state.sys.demand && state.sys.demand.marketId === m.id;
+      ctx.fillStyle = hot ? '#ffcf3f' : 'rgba(255,246,224,0.92)';
+      ctx.strokeStyle = '#8a5a10'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(p.x(m.x), p.y(m.y), (big ? 9 : 5.5) * (hot ? 1 + Math.sin(state.t * 5) * 0.22 : 1), 0, 6.29);
+      ctx.fill(); ctx.stroke();
+      if (big) {
+        ctx.fillStyle = '#5a3d10'; ctx.font = '900 12px Georgia, serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('⚖', p.x(m.x), p.y(m.y) + 1);
+      }
+    }
+    // active world event: pulsing orange ◆
+    const ev = state.sys.event;
+    if (ev) {
+      const ex = p.x(ev.x), ey = p.y(ev.y);
+      const R = (big ? 17 : 11) * (1 + Math.sin(state.t * 5) * 0.2);
+      ctx.save(); ctx.translate(ex, ey); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#ff8c3c'; ctx.strokeStyle = '#fff3d6'; ctx.lineWidth = 2.4;
+      ctx.fillRect(-R * 0.72, -R * 0.72, R * 1.44, R * 1.44);
+      ctx.strokeRect(-R * 0.72, -R * 0.72, R * 1.44, R * 1.44);
+      ctx.restore();
+      if (big) {
+        ctx.font = '900 19px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(EVENT_KINDS[ev.kind].icon, ex, ey + 1);
+      }
+    }
+  }
   // vehicle dot
   ctx.fillStyle = '#fff6e0'; ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.arc(p.x(state.vehicle.x), p.y(state.vehicle.y), big ? 6 : 3.6, 0, 6.29); ctx.fill(); ctx.stroke();
@@ -156,7 +187,7 @@ export function drawMinimap(ctx, state) {
 export function drawFullMap(ctx, state) {
   ctx.fillStyle = 'rgba(24,30,26,0.62)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  const w = 1040, h = 638, x = (VIEW_W - w) / 2, y = 90;
+  const w = 1040, h = 594, x = (VIEW_W - w) / 2, y = 84;
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10;
   ctx.fillStyle = '#f3e2b8';
@@ -202,23 +233,36 @@ export function drawFullMap(ctx, state) {
   ctx.restore();
   ctx.strokeStyle = '#a97c50'; ctx.lineWidth = 3.4;
   roundRect(ctx, x - 16, y - 16, w + 32, h + 32, 22); ctx.stroke();
-  ctx.fillStyle = '#4a3820';
+  ctx.fillStyle = '#ffe9b8';
+  ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 8;
   ctx.font = '900 34px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   ctx.fillText('✦  AURELIA VALE  ✦', VIEW_W / 2, 50);
+  ctx.shadowBlur = 0;
   // legend
   const ly = y + h + 46;
   ctx.font = '700 18px Georgia, serif'; ctx.textAlign = 'left';
-  const items = [['#ffcf3f', '★ task'], ['#ffb62e', '● lit shrine'], ['#6a6a72', '● dark shrine'], ['#ffffff', '➤ you'], ['#fff6e0', '○ sail-cart'], ['#bfe9ff', '⛵ sailboat']];
-  let lx = 150;
+  const items = [['#ffcf3f', '★ task'], ['#ffb62e', '● lit shrine'], ['#ffffff', '➤ you'], ['#fff6e0', '⚖ market'], ['#ff8c3c', '◆ world event'], ['#bfe9ff', '⛵ sailboat']];
+  let lx = 130;
   for (const [c, label] of items) {
     ctx.fillStyle = c;
     ctx.beginPath(); ctx.arc(lx, ly - 6, 9, 0, 6.29); ctx.fill();
     ctx.strokeStyle = 'rgba(90,70,40,0.7)'; ctx.lineWidth = 1.4; ctx.stroke();
     ctx.fillStyle = '#fff3d6';
     ctx.fillText(label, lx + 16, ly);
-    lx += ctx.measureText(label).width + 58;
+    lx += ctx.measureText(label).width + 54;
   }
   ctx.fillStyle = '#ffe9b8';
   ctx.font = '700 17px Georgia, serif'; ctx.textAlign = 'right';
   ctx.fillText('M / Esc — close', VIEW_W - 40, ly);
+  // trade-route price hints: where each harbor good sells dearest
+  if (state.sys) {
+    const hot = state.sys.demand;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffcf3f';
+    ctx.font = '900 17.5px Georgia, serif';
+    ctx.fillText(
+      `⚖ Buy at Harbor: Silk→Castle 64◉ · Spice→Volcano 52◉ · Timber→Observatory 30◉ · Salt→Observatory 19◉` +
+      ` · 🔥 ${goodById(hot.goodId).name} ×1.5 at ${marketById(hot.marketId).name.replace(' Market', '')}`,
+      VIEW_W / 2, ly + 32);
+  }
 }

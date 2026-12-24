@@ -169,12 +169,12 @@ export function drawBars(ctx, state) {
 
 export function drawControlsHint(ctx, state) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  ctx.font = '700 16.5px Georgia, serif';
+  ctx.font = '700 15.5px Georgia, serif';
   const text = state.sailing
     ? 'W raise sail · S furl · A/D steer · E step ashore · M map · H help'
     : state.driving
       ? 'W/S drive · A/D steer · E step off · M map · Q quests · H help'
-      : 'WASD move · SHIFT sprint · E cart / boat · SPACE talk / light · M map · Q quests · H help';
+      : 'WASD move · E cart / boat · SPACE talk / light / fish 🎣 · T trade ⚖ · I satchel · M map · H help';
   const w = ctx.measureText(text).width + 36;
   ctx.fillStyle = 'rgba(28,38,34,0.62)';
   roundRect(ctx, VIEW_W / 2 - w / 2, VIEW_H - 42, w, 32, 16); ctx.fill();
@@ -276,7 +276,7 @@ export function drawQuestLog(ctx, state) {
   ctx.fillText('Side tasks', x + 36, y + 192);
   ctx.fillStyle = '#fff6e0';
   ctx.font = '600 20px Georgia, serif';
-  sideObjectives(state.quest).forEach((line, i) => ctx.fillText(`•  ${line}`, x + 44, y + 230 + i * 36));
+  sideObjectives(state.quest, state.sys).forEach((line, i) => ctx.fillText(`•  ${line}`, x + 44, y + 230 + i * 34));
   ctx.fillStyle = 'rgba(255,233,184,0.85)';
   ctx.font = '700 16px Georgia, serif'; ctx.textAlign = 'right';
   ctx.fillText('Q / Esc — close', x + w - 28, y + h - 22);
@@ -285,28 +285,33 @@ export function drawQuestLog(ctx, state) {
 export function drawHelp(ctx) {
   ctx.fillStyle = 'rgba(24,30,26,0.6)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  const w = 720, h = 520, x = (VIEW_W - w) / 2, y = 120;
+  const w = 780, h = 612, x = (VIEW_W - w) / 2, y = 84;
   panel(ctx, x, y, w, h, 0.95);
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffc94d';
   ctx.font = '900 34px Georgia, serif';
-  ctx.fillText('AURELIA VALE — The Lantern Road', x + 40, y + 60);
+  ctx.fillText('AURELIA VALE — The Lantern Road', x + 40, y + 58);
   ctx.fillStyle = '#fff6e0';
-  ctx.font = '600 20.5px Georgia, serif';
+  ctx.font = '600 20px Georgia, serif';
   const lines = [
     'Light the 7 shrine lanterns scattered across the Vale.',
     '',
-    'WASD / arrows — walk        SHIFT — sprint (stamina)',
+    'WASD / arrows — walk        SHIFT — sprint (stamina)    Click — walk there',
     'E — sail-cart, or Mira’s sailboat at the Harbor dock',
     'W/S + A/D — drive / raise & furl sail, steer (wind matters!)',
-    'SPACE — talk, light shrines, open chests    Click — walk there',
+    'SPACE — talk, light shrines, open chests, help at ◆ events',
+    'SPACE at water — cast a line 🎣; SPACE on the bite to reel (gold = perfect)',
+    'SPACE at a campfire 🔥 — cook meals, render lantern oil, patch sails',
+    'T at a market stall ⚖ — trade cargo    I — satchel    U — pour lantern oil',
     'M — full map      Q — quest log      F — fast-travel (at a lit shrine)',
     'H — this help     0 — mute music     Esc — close panels',
     '',
-    'Sail east to Lantern Isle for treasure. Roads are fast, rough',
-    'ground slow; downwind is fastest under sail. Storms roll over',
-    'the Vale — gusts shove cart and boat, so keep your lantern high.',
+    'Buy salt, silk, spice & timber cheap at the Harbor Market and sell',
+    'where they are scarce — silk→Castle, spice→Volcano, timber→Desert.',
+    'A market “in demand” pays ×1.5. ◆ World events rotate: rescue a',
+    'traveler, scatter wolves, claim a meteor shard, escort a caravan.',
+    'Sail east to Lantern Isle for treasure. Storms shove cart and boat.',
     'Wolves hunt at night. Find 30 star-shards and 5 lost sheep.',
   ];
-  lines.forEach((line, i) => ctx.fillText(line, x + 40, y + 112 + i * 34));
+  lines.forEach((line, i) => ctx.fillText(line, x + 40, y + 104 + i * 29));
 }

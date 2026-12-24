@@ -66,13 +66,13 @@ export const SHRINES = [
 
 export const NPCS = [
   { id: 'mira', name: 'Mira the Ferryman', x: 2680, y: 3560, color: '#c94f6d', hat: '#f3e2b8',
-    lines: ['Welcome to Harbor Town, lantern-keeper!', 'Light all 7 shrine lanterns and the Vale will glow again.', 'My sailboat waits at the harbor dock — press E to board and sail east to Lantern Isle. Treasure, they say!', 'Bring me 50 coins and I will stitch you a bigger stamina sash.'] },
+    lines: ['Welcome to Harbor Town, lantern-keeper!', 'Light all 7 shrine lanterns and the Vale will glow again.', 'My sailboat waits at the harbor dock — press E to board and sail east to Lantern Isle. Treasure, they say!', 'Buy salt, silk, spice and timber cheap at the Harbor Market (T) and sell where they are scarce — silk fetches a fortune at the Castle!', 'Bring me 50 coins and I will stitch you a bigger stamina sash.'] },
   { id: 'tomas', name: 'Tomas the Miller', x: 1560, y: 2720, color: '#7a5c2e', hat: '#e8c98a',
     lines: ['Wind is good today — the sails sing!', 'My sheep wandered off again. Five of them, the rascals.', 'Take this parcel to Elder Wren, would you?'] },
   { id: 'wren', name: 'Elder Wren', x: 1500, y: 1330, color: '#4e7a4a', hat: '#33502f',
     lines: ['The Elder Tree remembers every lantern ever lit.', 'Star-shards fell across the Vale. Thirty, by my count.', 'Rain in the marsh, snow on the peak — dress warm, child.'] },
   { id: 'pip', name: 'Pip of the Bridge', x: 3380, y: 2760, color: '#3a7ca5', hat: '#d84a3a',
-    lines: ['Stone Bridge! Best fishing in the Vale, no contest.', 'A sail-cart crosses faster than boots, just press E.', 'Wolves prowl at night. Keep your lantern high!'] },
+    lines: ['Stone Bridge! Best fishing in the Vale, no contest.', 'Stand at the water and press SPACE to cast. On the bite, stop the marker in the gold!', 'Cook your catch at a campfire, or render lantern oil — wolves hate a bright lantern.', 'Wolves prowl at night. Keep your lantern high!'] },
   { id: 'sana', name: 'Sana the Dune Guide', x: 5250, y: 2480, color: '#d98a3a', hat: '#fff6e0',
     lines: ['Ember Desert — beautiful, thirsty, honest.', 'Follow the golden road and you will never be lost.', 'The castle ruin still guards its shrine. Mostly.'] },
   { id: 'lyra', name: 'Prof. Lyra', x: 5480, y: 740, color: '#5a4a8a', hat: '#2c2450',
